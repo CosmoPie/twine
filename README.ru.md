@@ -21,12 +21,21 @@
 **Twine** объединяет оба мира — гибкие профили маршрутизации, правила по приложениям, двойное ядро `sing-box` + `Xray-core`, тонкие настройки DNS и DPI-обхода в быстром, понятном нативном интерфейсе на **Rust** и **Slint** (без Electron).
 
 <p align="center">
+  <img src="docs/screenshots/demo.gif" alt="Демонстрация интерфейса Twine" width="820" />
+</p>
+
+<details>
+<summary>Статичные скриншоты (главное окно и визуальный редактор правил роутинга)</summary>
+
+<p align="center">
   <img src="docs/screenshots/hero-dark.png" alt="Главное окно Twine" width="820" />
 </p>
 
 <p align="center">
   <img src="docs/screenshots/routing-dark.png" alt="Визуальный редактор правил роутинга Twine" width="820" />
 </p>
+
+</details>
 
 ---
 

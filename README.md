@@ -21,12 +21,21 @@ Most proxy clients force an awkward choice: either a minimal one-button app wher
 **Twine** brings both together — full visual routing profiles, per-app split tunneling, dual-core `sing-box` + `Xray-core` support, custom DNS, and DPI tuning inside a fast, modern desktop UI built with **Rust** and **Slint** (no Electron).
 
 <p align="center">
+  <img src="docs/screenshots/demo.gif" alt="Twine UI Demo" width="820" />
+</p>
+
+<details>
+<summary>Static screenshots (Main Window &amp; Visual Routing Rules)</summary>
+
+<p align="center">
   <img src="docs/screenshots/hero-dark.png" alt="Twine Main Window" width="820" />
 </p>
 
 <p align="center">
   <img src="docs/screenshots/routing-dark.png" alt="Twine Visual Routing Rules" width="820" />
 </p>
+
+</details>
 
 ---
 
