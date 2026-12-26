@@ -1,153 +1,112 @@
 <div align="center">
 
-<img src="apps/desktop/assets/twine-icon-256.png" alt="Логотип Twine" width="96" height="96" />
+<img src="apps/desktop/assets/twine-icon-256.png" alt="Twine" width="88" height="88" />
 
 # Twine
 
-**Нативный двухъядерный VPN/прокси-клиент для Windows 11 на Rust и Slint — без Electron и с нулевым износом SSD.**
+**Мощный роутинг и глубокие настройки прокси в простом нативном интерфейсе для Windows 11.**
 
 **[English](README.md) | [Русский](README.ru.md)**
 
-[![Latest Release](https://img.shields.io/github/v/release/CosmoPie/twine?style=flat-square&logo=github&color=e11d48)](https://github.com/CosmoPie/twine/releases/latest)
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0--only-blue.svg?style=flat-square)](LICENSE)
-[![Platform](https://img.shields.io/badge/Windows%2011-x64-0078D4?style=flat-square&logo=windows11&logoColor=white)](https://github.com/CosmoPie/twine/releases/latest)
-[![Rust](https://img.shields.io/badge/Rust-2024%20%2B%20Slint%201.19-orange?style=flat-square&logo=rust&logoColor=white)](Cargo.toml)
-[![CI](https://img.shields.io/github/actions/workflow/status/CosmoPie/twine/ci.yml?style=flat-square&label=CI)](https://github.com/CosmoPie/twine/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/CosmoPie/twine?style=flat-square&color=e11d48)](https://github.com/CosmoPie/twine/releases/latest)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)](LICENSE)
+[![Windows 11 x64](https://img.shields.io/badge/Windows%2011-x64-0078D4?style=flat-square)](https://github.com/CosmoPie/twine/releases/latest)
 
 </div>
 
 ---
 
-## Почему Twine?
+В большинстве VPN/прокси-клиентов приходится выбирать: либо предельно простое приложение с одной кнопкой и минимумом настроек, либо сложный инструмент для гиков с ручным редактированием JSON и перегруженным интерфейсом.
 
-Большинство современных десктопных прокси-клиентов тащат за собой тяжёлый Chromium/Electron, постоянно пишут кэш и логи на SSD или заставляют выбирать между `sing-box` и `Xray-core`. **Twine** спроектирован с нуля, чтобы решить все эти проблемы:
+**Twine** объединяет оба мира — гибкие профили маршрутизации, правила по приложениям, двойное ядро `sing-box` + `Xray-core`, тонкие настройки DNS и DPI-обхода в быстром, понятном нативном интерфейсе на **Rust** и **Slint** (без Electron).
 
-- **Нативный Rust + Slint (без Electron и WebView):** быстрый интерфейс с GPU-рендерингом (FemtoVG), тёмная и светлая темы Windows 11, 6 цветовых акцентов, уважение системной настройки `reduce-motion` и собственный скруглённый **Tray Flyout** (`DWMWCP_ROUND`) с минимальным потреблением RAM и CPU.
-- **Двойное ядро `sing-box` + `Xray-core` в тандеме (режим `Auto`):**
-  - Для протоколов VLESS (Reality/Vision/WS/gRPC), VMess, Trojan, Shadowsocks, Hysteria2, TUIC и WireGuard (`endpoints[]`) запускается чистый **`sing-box v1.14.10`**.
-  - При выборе узла с **`xhttp` (`splithttp`)**, DPI-фрагментацией или Xray-специфичными параметрами автоматически поднимается **тандем** (`sing-box` → локальный SOCKS5 с одноразовым паролем → **`Xray-core v26.12.22`**), сохраняя `sing-box` TUN, Split-DNS, локальные `.srs`-правила и маршрутизацию по процессам (`.exe`).
-  - **Тройная защита TUN Anti-Loop:** `route.auto_detect_interface`, правило верхнего приоритета по полному `process_path` нашего `xray.exe` и детерминированное исключение IP/CIDR + прямой DNS-резолв активных серверов.
-- **Гарантия нулевого износа SSD (Zero SSD Wear):**
-  - `cache_file` в `sing-box` **отключён навсегда** (никаких записей `cache.db` / `bbolt`).
-  - Логи ядер (`stdout`/`stderr`) и живая телеметрия Clash API (`/traffic`, `/connections`, `/memory`) хранятся строго в ограниченных **кольцевых буферах в RAM**.
-  - JSON-конфигурации передаются ядрам напрямую через **`stdin`** (`sing-box run -c stdin`, `xray run -config stdin:`).
-  - Базы правил (`.srs` / `.dat`) подключаются строго как `"type": "local"` и обновляются только по явному действию пользователя.
-- **Защищённая служба `TwineService` (`twine-svc.exe`):**
-  - Работа режимов **TUN** и **Mixed (Proxy + TUN)** с полным IPv4 + IPv6 без ежедневных запросов UAC.
-  - Жёсткая проверка зафиксированных **SHA-256** хешей `sing-box.exe` и `xray.exe` с удержанием anti-TOCTOU блокировки файлов, ограничение поиска DLL (`LOAD_LIBRARY_SEARCH_SYSTEM32`), проверка пути процесса-клиента на защищённом Named Pipe и строгий запрет любых полей записи на диск или не-loopback биндов.
-- **Идеальный установщик и чистый деинсталлятор:**
-  - Корректное обновление поверх работающих `twine.exe` и `TwineService` без ошибок блокировки файлов.
-  - Полное удаление мягко закрывает `twine.exe`, останавливает и удаляет `TwineService`, восстанавливает системный прокси Windows (если его включал Twine), чистит ключи реестра Twine без вмешательства в сторонние программы (чужие `happ://` и службы не трогает) и предлагает полностью удалить `%LOCALAPPDATA%\Twine`.
+<p align="center">
+  <img src="docs/screenshots/hero-dark.png" alt="Главное окно Twine" width="820" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/routing-dark.png" alt="Визуальный редактор правил роутинга Twine" width="820" />
+</p>
 
 ---
 
-## Скриншоты
+## Скачать
 
-> Добавьте скриншоты в `docs/screenshots/` (`hero-dark.png`, `tray-flyout.png`), чтобы отобразить интерфейс на этой странице.
+Актуальную сборку для Windows 11 (x64) можно скачать в разделе [**Releases**](https://github.com/CosmoPie/twine/releases/latest):
 
-| Главное окно (Тёмная тема) | Меню трея Windows 11 |
-| :---: | :---: |
-| ![Главное окно Twine](docs/screenshots/hero-dark.png) | ![Меню трея Twine](docs/screenshots/tray-flyout.png) |
+- **Установщик (`Twine-0.1.0-win64-setup.exe`)** — рекомендуемый вариант. Позволяет выбрать папку установки, по желанию ставит службу `TwineService` (TUN работает без ежедневных запросов UAC) и схему `twine://`, а при удалении чисто убирает за собой всё, не затрагивая сторонние программы.
+- **Portable (`Twine-0.1.0-win64-portable.zip`)** — распакуйте в любую папку и запустите `twine.exe`. Контрольные суммы приложены в `SHA256SUMS.txt`.
 
----
-
-## Основные возможности
-
-- **Режимы входа:** `Proxy` (системный прокси WinINet + внешний сторожевой процесс `--proxy-guard`), `TUN` (`twine-tun0`, IPv4 + IPv6) и `Mixed` (`Proxy + TUN`).
-- **Протоколы:** VLESS (`Reality`, `Vision`, `xhttp`, WS, gRPC), VMess, Trojan, Shadowsocks, Hysteria2, TUIC, WireGuard.
-- **Подписки и серверы:** импорт по URL / URI / Clash YAML / sing-box и Xray JSON, сканирование QR-кода (из файла и с экрана), экспорт в QR, редакторы серверов и подписок, архив узлов, настраиваемые группы **Auto-Select** (глобально и на подписку).
-- **Диагностика и замеры:** неблокирующий фоновый пинг (`Proxy GET/HEAD`, `TCP`, `ICMP`), спидтест (`Cloudflare`, `CacheFly`, `Ookla`), инспектор Raw JSON с автоматическим маскированием секретов, бэкап/восстановление (полный и только настройки), встроенная очистка сетевых следов.
-- **Интеграция с Windows 11:** single-instance, диплинки `twine://`, автозапуск (`Start minimized`), автоподключение, глобальный хоткей (`Ctrl+Alt+T`), восстановление после сна и отслеживание смены физических сетевых интерфейсов (виртуальные/Wintun адаптеры игнорируются).
+> **Примечание:** так как Twine — независимый open-source проект без платной цифровой подписи, при первом запуске Windows SmartScreen может показать предупреждение (*Подробнее → Выполнить в любом случае*). Вы всегда можете сверить SHA-256 или собрать клиент из исходников самостоятельно.
 
 ---
 
-## Архитектура
+## Возможности
 
-```text
-apps/desktop (twine.exe — Rust + Slint 1.19 GUI и Tray Flyout)
-       │  Tokio mpsc команды / Slint event loop
-       ▼
-crates/twine-core (100% кроссплатформенный Rust, без WinAPI/GUI)
-       │  Платформенные трейты (CoreRunner, SystemProxyAdapter, ProcessEnumerator)
-       ▼
-crates/twine-win (Win32 FFI, System Proxy, Трей, Job Objects, IPC-клиент)
-       │  Защищённый Named Pipe IPC (\\.\pipe\twine-service)
-       ▼
-apps/service (twine-svc.exe — Windows Service с проверкой SHA-256 и политики конфигов)
-       │  stdin JSON конфиг (ноль записей на диск)
-       ▼
-vendor/cores: sing-box.exe (v1.14.10) + xray.exe (v26.12.22)
-```
+### Визуальный роутинг и раздельное туннелирование
+- **Несколько профилей роутинга** с мгновенным переключением из главного окна или системного трея.
+- **Понятный визуальный редактор правил** — направляйте трафик в **Proxy**, **Direct** или **Block** по приложениям Windows (`.exe` / полный путь), доменам, суффиксам, ключевым словам, IP/CIDR и локальным базам правил (`.srs` / `.dat`).
+- **Готовые пресеты** (обход локальной сети, AdBlock, шаблоны регионального сплит-туннелинга) и режимы `Rule` / `Global` / `Direct`.
 
-Подробная техническая документация: [docs/architecture.md](docs/architecture.md) · [docs/core-schemas.md](docs/core-schemas.md) · [docs/AUDIT_VERIFICATION_REPORT.md](docs/AUDIT_VERIFICATION_REPORT.md)
+### Двойное ядро (`sing-box` + `Xray-core`) без ручной возни
+- В режиме **Auto** используется нативный `sing-box` для VLESS (Reality / Vision / WS / gRPC), VMess, Trojan, Shadowsocks, Hysteria2, TUIC и WireGuard.
+- Если выбран сервер с **`xhttp` (`splithttp`)** или Xray-специфичными параметрами, Twine сам поднимает тандем `sing-box` + `Xray-core` — при этом сохраняются ваш TUN, Split-DNS и маршрутизация по приложениям.
+- При желании всегда можно переключиться вручную на чистый **sing-box** или чистый **Xray**.
+
+### Глубокие настройки без лишнего шума
+- **Режимы работы:** `Proxy` (системный прокси с защитой от «залипания» при сбое), `TUN` (полный IPv4 + IPv6 через фоновую службу `TwineService`) и `Mixed` (`Proxy + TUN`).
+- **Сеть и обход DPI:** настройка Remote (DoH) и Direct DNS, `RealIP` или `FakeIP` в памяти, Kill Switch, фрагментация TCP/TLS и UDP Noise.
+- **Удобная работа с серверами:** импорт по ссылке, из буфера обмена или по QR-коду (из файла и прямо с экрана); настраиваемые группы **Auto-Select** с фильтрами по ключевым словам; неблокирующий фоновый пинг (`Proxy`, `TCP`, `ICMP`) и спидтест (`Cloudflare`, `CacheFly`, `Ookla`); архив серверов и JSON-бэкапы (полный или только настройки).
+- **Быстрое нативное приложение Windows 11:** собственный скруглённый Tray Flyout, тёмная и светлая темы с 6 акцентами, глобальный хоткей (`Ctrl+Alt+T`), инспектор Raw JSON (с маскированием секретов), а логи и статистика хранятся в RAM без фоновых кэш-файлов на диске.
 
 ---
 
-## Установка (Windows 11 x64)
+## Быстрый старт
 
-Скачайте последний релиз в разделе [**GitHub Releases**](https://github.com/CosmoPie/twine/releases/latest):
-
-### Вариант 1: Установщик (рекомендуется)
-1. Скачайте `Twine-0.1.0-win64-setup.exe`.
-2. При желании проверьте SHA-256 контрольную сумму в PowerShell:
-   ```powershell
-   Get-FileHash .\Twine-0.1.0-win64-setup.exe -Algorithm SHA256
-   ```
-3. Запустите установщик, выберите папку установки и нужные опции (служба `TwineService` для TUN-режима, схема `twine://`, автозапуск, ярлык на рабочем столе).
-
-### Вариант 2: Portable-версия
-1. Скачайте `Twine-0.1.0-win64-portable.zip` и `SHA256SUMS.txt`.
-2. Распакуйте в любую папку и сверьте контрольные суммы по `SHA256SUMS.txt`.
-3. Запустите `twine.exe` (для TUN-режима в portable-версии службу `TwineService` можно установить прямо из интерфейса по одному запросу UAC).
+1. Установите или распакуйте Twine и откройте приложение.
+2. Нажмите **`+`** на панели серверов, чтобы добавить ссылку подписки, URI или QR-код.
+3. Выберите режим **Proxy**, **TUN** или **Mixed** сверху, при желании настройте профиль в разделе **Routing** и нажмите **Connect**.
 
 ---
 
 ## Сборка из исходников
 
-### Требования
-- **Windows 11 x64**
-- **Rust `>= 1.95`** (`edition = "2024"`, `x86_64-pc-windows-msvc`)
-- **Visual Studio 2022 Build Tools** (Разработка классических приложений на C++ / MSVC + Windows 10/11 SDK)
-- *(Опционально, для сборки установщика)* **Inno Setup 6** (`ISCC.exe`)
+**Требования:** Windows 11 x64, Rust `>= 1.95` (`x86_64-pc-windows-msvc`), Visual Studio 2022 Build Tools (C++ и Windows SDK). *(Inno Setup 6 нужен только для сборки `.exe`-установщика.)*
 
 ```powershell
-# 1. Клонируйте репозиторий
 git clone https://github.com/CosmoPie/twine.git
 cd twine
 
-# 2. Скачайте и проверьте по SHA-256 зафиксированные ядра sing-box v1.14.10 и Xray-core v26.12.22
+# Скачать и проверить по SHA-256 зафиксированные бинарники sing-box и Xray-core
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\fetch-cores.ps1
 
-# 3. Прогоните форматирование, линтер и тесты (включая валидацию реальными ядрами)
+# Проверить форматирование, линтер и тесты (включая валидацию реальными ядрами)
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
-# 4. Соберите верифицированную portable-версию + SHA256SUMS.txt + ZIP
+# Собрать portable-релиз (+ флаг -BuildInstaller для сборки setup.exe)
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 0.1.0
-
-# 5. (Опционально) Соберите также установщик Inno Setup (dist/Twine-0.1.0-win64-setup.exe)
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 0.1.0 -BuildInstaller
 ```
+
+Техническая документация: [Архитектура](docs/architecture.md) · [Схемы ядер](docs/core-schemas.md) · [Отчёт аудита безопасности](docs/AUDIT_VERIFICATION_REPORT.md) · [Участие в разработке](CONTRIBUTING.md)
 
 ---
 
-## Безопасность и приватность
+## Приватность и безопасность
 
-- **Ноль телеметрии**, аналитики и скрытых фоновых загрузок (проверка обновлений выполняется строго по нажатию кнопки через GitHub Releases API и ничего сама не скачивает).
-- Полный предрелизный отчёт об аудите безопасности и исправлениях: [docs/AUDIT_VERIFICATION_REPORT.md](docs/AUDIT_VERIFICATION_REPORT.md).
-- Как конфиденциально сообщить об уязвимости: [SECURITY.ru.md](SECURITY.ru.md) ([English](SECURITY.md)).
+В Twine нет телеметрии, аналитики и скрытых фоновых загрузок. Проверка обновлений запускается только по нажатию кнопки **Check** в настройках.
+
+Как конфиденциально сообщить об уязвимости: [SECURITY.ru.md](SECURITY.ru.md) ([English](SECURITY.md)).
 
 ---
 
 ## Участники и благодарности
 
 - **CosmoPie** — создатель и мейнтейнер проекта.
-- **Google Antigravity** и **Gemini** — ИИ-ассистенты при разработке, аудите безопасности, рефакторинге и подготовке релизов.
-
----
+- **Google Antigravity** и **Gemini** — ИИ-ассистенты при разработке, аудите и подготовке релизов.
+- Проект опирается на открытые разработки [sing-box](https://github.com/SagerNet/sing-box), [Xray-core](https://github.com/XTLS/Xray-core) и [Slint](https://github.com/slint-ui/slint).
 
 ## Лицензия
 
-Twine распространяется под лицензией **GNU General Public License v3.0 only (`GPL-3.0-only`)**.
-Подробности о лицензиях Slint, `sing-box`, `Xray-core`, гео-баз и всех Rust-зависимостей приведены в [LICENSE](LICENSE), [NOTICE](NOTICE) и [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
+Распространяется под лицензией **GNU General Public License v3.0 only (`GPL-3.0-only`)** — подробности в [LICENSE](LICENSE), [NOTICE](NOTICE) и [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).

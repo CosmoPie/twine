@@ -1,153 +1,112 @@
 <div align="center">
 
-<img src="apps/desktop/assets/twine-icon-256.png" alt="Twine Logo" width="96" height="96" />
+<img src="apps/desktop/assets/twine-icon-256.png" alt="Twine" width="88" height="88" />
 
 # Twine
 
-**Native Windows 11 dual-core VPN & proxy client built with Rust and Slint — zero Electron, zero SSD wear.**
+**Deep routing and power-user proxy settings in a clean, native Windows 11 interface.**
 
 **[English](README.md) | [Русский](README.ru.md)**
 
-[![Latest Release](https://img.shields.io/github/v/release/CosmoPie/twine?style=flat-square&logo=github&color=e11d48)](https://github.com/CosmoPie/twine/releases/latest)
-[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0--only-blue.svg?style=flat-square)](LICENSE)
-[![Platform](https://img.shields.io/badge/Windows%2011-x64-0078D4?style=flat-square&logo=windows11&logoColor=white)](https://github.com/CosmoPie/twine/releases/latest)
-[![Rust](https://img.shields.io/badge/Rust-2024%20%2B%20Slint%201.19-orange?style=flat-square&logo=rust&logoColor=white)](Cargo.toml)
-[![CI](https://img.shields.io/github/actions/workflow/status/CosmoPie/twine/ci.yml?style=flat-square&label=CI)](https://github.com/CosmoPie/twine/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/CosmoPie/twine?style=flat-square&color=e11d48)](https://github.com/CosmoPie/twine/releases/latest)
+[![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue?style=flat-square)](LICENSE)
+[![Windows 11 x64](https://img.shields.io/badge/Windows%2011-x64-0078D4?style=flat-square)](https://github.com/CosmoPie/twine/releases/latest)
 
 </div>
 
 ---
 
-## Why Twine?
+Most proxy clients force an awkward choice: either a minimal one-button app where you can't customize routing, or a power-user tool buried in raw JSON files and cluttered menus.
 
-Most modern desktop proxy clients wrap a heavy Chromium/Electron runtime, leave background disk caches hammering your SSD, or force you to choose between `sing-box` and `Xray-core`. **Twine** is engineered from scratch to solve all three:
+**Twine** brings both together — full visual routing profiles, per-app split tunneling, dual-core `sing-box` + `Xray-core` support, custom DNS, and DPI tuning inside a fast, modern desktop UI built with **Rust** and **Slint** (no Electron).
 
-- **Native Rust + Slint UI (Zero Electron / WebView):** Fast, crisp GPU-rendered interface (FemtoVG) with native Windows 11 dark/light themes, 6 accent colors, `reduce-motion` support, and a custom rounded **Windows 11 Tray Flyout** (`DWMWCP_ROUND`) with near-zero idle memory and CPU usage.
-- **Dual-Core `sing-box` + `Xray-core` Tandem (`Auto` Mode):**
-  - Runs pure **`sing-box v1.14.10`** for VLESS (Reality/Vision/WS/gRPC), VMess, Trojan, Shadowsocks, Hysteria2, TUIC, and WireGuard (`endpoints[]`).
-  - Automatically spins up a **tandem chain** (`sing-box` → ephemeral localhost SOCKS5 with one-time credentials → **`Xray-core v26.12.22`**) whenever a server uses **`xhttp` (`splithttp`)**, DPI fragmentation, or Xray-specific parameters — keeping `sing-box` TUN, Split-DNS, `.srs` rule-sets, and per-process (`.exe`) routing intact.
-  - **Triple TUN Anti-Loop Protection:** `route.auto_detect_interface`, top-priority `process_path` exclusion for Twine's `xray.exe`, and deterministic IP/CIDR + direct DNS exclusion of active proxy servers.
-- **Strict Zero SSD Wear Guarantee:**
-  - `sing-box` `cache_file` is **permanently disabled** (zero `cache.db` / `bbolt` writes).
-  - Core logs (`stdout`/`stderr`) and live Clash API telemetry (`/traffic`, `/connections`, `/memory`) live exclusively in bounded **RAM ring buffers**.
-  - Core JSON configs are piped directly via **`stdin`** (`sing-box run -c stdin`, `xray run -config stdin:`).
-  - Rule databases (`.srs` / `.dat`) are strictly `"type": "local"` and updated only on explicit user action.
-- **Hardened `TwineService` (`twine-svc.exe`):**
-  - Eliminates daily UAC prompts for **TUN** and **Mixed (Proxy + TUN)** modes with full IPv4 + IPv6 coverage.
-  - Verifies pinned **SHA-256** hashes of `sing-box.exe` and `xray.exe` while holding anti-TOCTOU file locks, restricts DLL search paths (`LOAD_LIBRARY_SEARCH_SYSTEM32`), authenticates caller process paths on a DACL/SACL-hardened Named Pipe, and rejects any config containing disk writes or non-loopback binds.
-- **Clean Installer & Spotless Uninstaller:**
-  - Smooth in-place upgrades over running `twine.exe` and `TwineService`.
-  - Complete removal stops/deletes `TwineService`, restores Windows System Proxy if owned by Twine, cleans Twine registry keys without touching unrelated apps (e.g. third-party `happ://` handlers or services), and optionally removes `%LOCALAPPDATA%\Twine`.
+<p align="center">
+  <img src="docs/screenshots/hero-dark.png" alt="Twine Main Window" width="820" />
+</p>
+
+<p align="center">
+  <img src="docs/screenshots/routing-dark.png" alt="Twine Visual Routing Rules" width="820" />
+</p>
 
 ---
 
-## Screenshots
+## Download
 
-> Add screenshots to `docs/screenshots/` (`hero-dark.png`, `tray-flyout.png`) to showcase the live UI here.
+Grab the latest Windows 11 (x64) build from the [**Releases page**](https://github.com/CosmoPie/twine/releases/latest):
 
-| Main Window (Dark) | Windows 11 Tray Flyout |
-| :---: | :---: |
-| ![Twine Main Window](docs/screenshots/hero-dark.png) | ![Twine Tray Flyout](docs/screenshots/tray-flyout.png) |
+- **Installer (`Twine-0.1.0-win64-setup.exe`)** — recommended. Lets you pick the install path, optionally registers `TwineService` (so TUN mode works without daily UAC prompts) and `twine://` links, and includes a clean uninstaller that removes everything without touching other apps.
+- **Portable (`Twine-0.1.0-win64-portable.zip`)** — unzip anywhere and run `twine.exe`. Checksums are in `SHA256SUMS.txt`.
 
----
-
-## Core Capabilities
-
-- **Inbound Modes:** `Proxy` (WinINet System Proxy + out-of-process `--proxy-guard` crash watchdog), `TUN` (`twine-tun0`, IPv4 + IPv6), and `Mixed` (`Proxy + TUN`).
-- **Protocols:** VLESS (`Reality`, `Vision`, `xhttp`, WS, gRPC), VMess, Trojan, Shadowsocks, Hysteria2, TUIC, WireGuard.
-- **Subscriptions & Management:** URL / URI / Clash YAML / sing-box & Xray JSON import, QR code import (file & screen capture), QR export, server/subscription editors, server archive, global & per-subscription **Auto-Select** groups.
-- **Diagnostics & Probing:** Non-blocking background ping (`Proxy GET/HEAD`, `TCP`, `ICMP`), speed tests (`Cloudflare`, `CacheFly`, `Ookla`), Raw JSON Inspector with automatic secret redaction, Backup/Restore (full & settings-only), and built-in Network Trace Cleaner.
-- **Windows 11 Integration:** Single-instance guard, `twine://` deep links, autostart (`Start minimized`), auto-connect, global hotkey (`Ctrl+Alt+T`), sleep/wake recovery, and physical NIC change watcher (ignores virtual/Wintun adapters).
+> **Note:** Because Twine is an independent open-source project without a paid code-signing certificate, Windows SmartScreen may show a warning on first launch (*More info → Run anyway*). You can always verify the SHA-256 checksum or build directly from source below.
 
 ---
 
-## Architecture
+## What It Can Do
 
-```text
-apps/desktop (twine.exe — Rust + Slint 1.19 GUI & Tray Flyout)
-       │  Tokio mpsc commands / Slint event loop
-       ▼
-crates/twine-core (100% platform-independent Rust, zero WinAPI/GUI)
-       │  Platform traits (CoreRunner, SystemProxyAdapter, ProcessEnumerator)
-       ▼
-crates/twine-win (Win32 FFI, System Proxy, Tray, Job Objects, IPC Client)
-       │  Hardened Named Pipe IPC (\\.\pipe\twine-service)
-       ▼
-apps/service (twine-svc.exe — LocalSystem Windows Service with SHA-256 & policy checks)
-       │  stdin JSON config (zero disk writes)
-       ▼
-vendor/cores: sing-box.exe (v1.14.10) + xray.exe (v26.12.22)
-```
+### Visual Routing & Split Tunneling
+- **Multiple routing profiles** you can switch on the fly from the main window or the system tray.
+- **Visual rule editor** — match traffic by Windows app (`.exe` / full path), domain, domain suffix/keyword, IP/CIDR, or local geo rule-sets (`.srs` / `.dat`) and send it to **Proxy**, **Direct**, or **Block**.
+- **Built-in presets** (Bypass LAN, AdBlock, regional split templates) plus `Rule` / `Global` / `Direct` modes.
 
-Deep-dive docs: [docs/architecture.md](docs/architecture.md) · [docs/core-schemas.md](docs/core-schemas.md) · [docs/AUDIT_VERIFICATION_REPORT.md](docs/AUDIT_VERIFICATION_REPORT.md)
+### Dual-Core (`sing-box` + `Xray-core`) Without Switching Manually
+- **Auto mode** uses `sing-box` natively for VLESS (Reality / Vision / WS / gRPC), VMess, Trojan, Shadowsocks, Hysteria2, TUIC, and WireGuard.
+- When you select a server with **`xhttp` (`splithttp`)** or Xray-specific options, Twine automatically chains `sing-box` and `Xray-core` in tandem so your TUN interface, split-DNS, and per-app routing keep working seamlessly.
+- You can still force **sing-box only** or **Xray only** whenever you want.
+
+### Deep Controls, Clean UX
+- **Inbound modes:** `Proxy` (Windows System Proxy with crash-safe auto-restore), `TUN` (full IPv4 + IPv6 via background `TwineService`), and `Mixed` (`Proxy + TUN`).
+- **Network & DPI settings:** Custom Remote (DoH) and Direct DNS, `RealIP` or RAM-only `FakeIP`, Kill Switch, TCP/TLS Fragmentation, and UDP Noise.
+- **Smart server management:** Import via URL, clipboard, or QR code (file or screen capture); custom **Auto-Select** groups with keyword include/exclude filters; non-blocking background ping (`Proxy`, `TCP`, `ICMP`) and speed tests (`Cloudflare`, `CacheFly`, `Ookla`); server archive and JSON backup/restore (full or settings-only).
+- **Lightweight native Windows 11 app:** Custom rounded tray flyout, dark/light themes with 6 accent colors, global hotkey (`Ctrl+Alt+T`), Raw JSON Inspector (with secrets redacted), and logs/telemetry kept in RAM with no background cache files cluttering your disk.
 
 ---
 
-## Installation (Windows 11 x64)
+## Quick Start
 
-Download the latest release from [**GitHub Releases**](https://github.com/CosmoPie/twine/releases/latest):
-
-### Option 1: Installer (Recommended)
-1. Download `Twine-0.1.0-win64-setup.exe`.
-2. Verify integrity against the published SHA-256 checksum in PowerShell:
-   ```powershell
-   Get-FileHash .\Twine-0.1.0-win64-setup.exe -Algorithm SHA256
-   ```
-3. Run the installer, choose the target folder, and pick optional components (`TwineService` for TUN mode, `twine://` URI scheme, autostart, desktop shortcut).
-
-### Option 2: Portable Archive
-1. Download `Twine-0.1.0-win64-portable.zip` and `SHA256SUMS.txt`.
-2. Extract to any directory and verify file hashes against `SHA256SUMS.txt`.
-3. Launch `twine.exe` (for TUN mode in portable mode, Twine can install `TwineService` on demand via a single UAC prompt).
+1. Install or extract Twine and open it.
+2. Click **`+`** on the Servers panel to import a subscription URL, proxy URI, or QR code.
+3. Choose **Proxy**, **TUN**, or **Mixed** at the top, optionally set up a profile in **Routing**, and click **Connect**.
 
 ---
 
 ## Building from Source
 
-### Prerequisites
-- **Windows 11 x64**
-- **Rust `>= 1.95`** (`edition = "2024"`, `x86_64-pc-windows-msvc`)
-- **Visual Studio 2022 Build Tools** (Desktop development with C++ / MSVC + Windows 10/11 SDK)
-- *(Optional, for installer builds)* **Inno Setup 6** (`ISCC.exe`)
+**Requirements:** Windows 11 x64, Rust `>= 1.95` (`x86_64-pc-windows-msvc`), Visual Studio 2022 Build Tools (C++ & Windows SDK). *(Inno Setup 6 is optional if you want to build the `.exe` installer.)*
 
 ```powershell
-# 1. Clone the repository
 git clone https://github.com/CosmoPie/twine.git
 cd twine
 
-# 2. Download and SHA-256 verify pinned sing-box v1.14.10 & Xray-core v26.12.22 binaries
+# Download and SHA-256 verify pinned sing-box and Xray-core binaries
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\fetch-cores.ps1
 
-# 3. Run formatting, lint, and full workspace tests (includes real core config validation)
+# Run formatting, lint, and tests (including real core config validation)
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
-# 4. Build verified portable release + SHA256SUMS.txt + ZIP
+# Build portable release (+ add -BuildInstaller for the Inno Setup .exe)
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 0.1.0
-
-# 5. (Optional) Also build the Inno Setup installer (dist/Twine-0.1.0-win64-setup.exe)
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 0.1.0 -BuildInstaller
 ```
 
----
-
-## Security & Privacy
-
-- **Zero telemetry**, zero analytics, zero silent background downloads (the update checker runs strictly on manual click against GitHub Releases API and never auto-executes files).
-- Full pre-release security audit & remediation report: [docs/AUDIT_VERIFICATION_REPORT.md](docs/AUDIT_VERIFICATION_REPORT.md).
-- To report a security vulnerability privately, see [SECURITY.md](SECURITY.md) ([Русский](SECURITY.ru.md)).
+Technical docs for contributors: [Architecture](docs/architecture.md) · [Core Schemas](docs/core-schemas.md) · [Security Audit Report](docs/AUDIT_VERIFICATION_REPORT.md) · [Contributing](CONTRIBUTING.md)
 
 ---
 
-## Contributors & Acknowledgments
+## Privacy & Security
 
-- **CosmoPie** — Creator & maintainer.
-- **Google Antigravity** & **Gemini** — AI-assisted engineering, security auditing, refactoring, and release preparation.
+Twine has no telemetry, no analytics, and no silent background downloads. The update check only runs when you click **Check** in Settings.
+
+To report a security issue privately, see [SECURITY.md](SECURITY.md) ([Русский](SECURITY.ru.md)).
 
 ---
+
+## Acknowledgments
+
+- **CosmoPie** — creator & maintainer.
+- **Google Antigravity** & **Gemini** — AI-assisted development, auditing, and release preparation.
+- Built on top of the open-source ecosystems of [sing-box](https://github.com/SagerNet/sing-box), [Xray-core](https://github.com/XTLS/Xray-core), and [Slint](https://github.com/slint-ui/slint).
 
 ## License
 
-Twine is licensed under the **GNU General Public License v3.0 only (`GPL-3.0-only`)**.
-See [LICENSE](LICENSE), [NOTICE](NOTICE), and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for full details on Slint, `sing-box`, `Xray-core`, routing databases, and Rust crate dependencies.
+Licensed under the **GNU General Public License v3.0 only (`GPL-3.0-only`)** — see [LICENSE](LICENSE), [NOTICE](NOTICE), and [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
