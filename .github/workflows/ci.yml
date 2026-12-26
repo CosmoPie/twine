@@ -3,8 +3,17 @@ name: CI
 on:
   push:
     branches: ["main"]
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+      - "LICENSE"
+      - "NOTICE"
+      - "LICENSES/**"
   pull_request:
     branches: ["main"]
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
 
 permissions:
   contents: read

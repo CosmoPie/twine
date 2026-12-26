@@ -63,5 +63,4 @@ jobs:
           files: |
             dist/Twine-${{ steps.meta.outputs.version }}-win64-setup.exe
             dist/Twine-${{ steps.meta.outputs.version }}-win64-portable.zip
-            dist/Twine-${{ steps.meta.outputs.version }}-win64-portable/SHA256SUMS.txt
             dist/SHA256SUMS.txt
