@@ -41,23 +41,34 @@ Grab the latest Windows 11 (x64) build from the [**Releases page**](https://gith
 
 ---
 
-## What It Can Do
+## Features & Highlights
 
-### Visual Routing & Split Tunneling
+### Native Auto-Select
+- **Custom Auto-Select buttons** right above your server list — both **per-subscription** and **global** across all providers.
+- **Include / Exclude rules & keywords** — build pools like *Europe*, *Low Ping*, or *Work* using manual picks or name filters that survive subscription refreshes.
+- **Live active node visibility** — see exactly which server the auto-selector is currently using, with a one-click **retest** button in the main view.
+
+### Deep Visual Routing
 - **Multiple routing profiles** you can switch on the fly from the main window or the system tray.
-- **Visual rule editor** — match traffic by Windows app (`.exe` / full path), domain, domain suffix/keyword, IP/CIDR, or local geo rule-sets (`.srs` / `.dat`) and send it to **Proxy**, **Direct**, or **Block**.
-- **Built-in presets** (Bypass LAN, AdBlock, regional split templates) plus `Rule` / `Global` / `Direct` modes.
+- **No manual JSON required** — match traffic by Windows app (`.exe` / full path), domain, suffix/keyword, IP/CIDR, or local geo rule-sets (`.srs` / `.dat`) and send it to **Proxy**, **Direct**, or **Block**.
+- **Built-in presets** (Bypass LAN, AdBlock, regional split templates) plus `Rule` / `Global` / `Direct` modes and custom geo database URLs.
+
+### Built-in Server Speed Test & Ping
+- **Non-blocking background speed tests** using **Cloudflare** (5/10 MB), **CacheFly** (10 MB), or **Ookla** — keep switching servers, connecting, or editing rules while tests run.
+- **Flexible latency checks** — end-to-end **via Proxy** (`GET`/`HEAD`, keep-alive or double request), **TCP** (IPv4/IPv6), and **ICMP** ping, with per-server exclusions from ping or speed tests.
+- **Sort by speed, ping, or name** independently for each subscription.
 
 ### Dual-Core (`sing-box` + `Xray-core`) Without Switching Manually
 - **Auto mode** uses `sing-box` natively for VLESS (Reality / Vision / WS / gRPC), VMess, Trojan, Shadowsocks, Hysteria2, TUIC, and WireGuard.
 - When you select a server with **`xhttp` (`splithttp`)** or Xray-specific options, Twine automatically chains `sing-box` and `Xray-core` in tandem so your TUN interface, split-DNS, and per-app routing keep working seamlessly.
 - You can still force **sing-box only** or **Xray only** whenever you want.
 
-### Deep Controls, Clean UX
-- **Inbound modes:** `Proxy` (Windows System Proxy with crash-safe auto-restore), `TUN` (full IPv4 + IPv6 via background `TwineService`), and `Mixed` (`Proxy + TUN`).
-- **Network & DPI settings:** Custom Remote (DoH) and Direct DNS, `RealIP` or RAM-only `FakeIP`, Kill Switch, TCP/TLS Fragmentation, and UDP Noise.
-- **Smart server management:** Import via URL, clipboard, or QR code (file or screen capture); custom **Auto-Select** groups with keyword include/exclude filters; non-blocking background ping (`Proxy`, `TCP`, `ICMP`) and speed tests (`Cloudflare`, `CacheFly`, `Ookla`); server archive and JSON backup/restore (full or settings-only).
-- **Lightweight native Windows 11 app:** Custom rounded tray flyout, dark/light themes with 6 accent colors, global hotkey (`Ctrl+Alt+T`), Raw JSON Inspector (with secrets redacted), and logs/telemetry kept in RAM with no background cache files cluttering your disk.
+### Other Standout Features
+- **Three inbound modes:** `Proxy` (Windows System Proxy with crash-safe auto-restore), `TUN` (full IPv4 + IPv6 via background `TwineService` without daily UAC prompts), and `Mixed` (`Proxy + TUN`).
+- **Network & DPI tuning:** Custom Remote (DoH) and Direct DNS, `RealIP` or RAM-only `FakeIP`, Kill Switch, TCP/TLS Fragmentation, and UDP Noise.
+- **Complete server & subscription workflow:** Import via URL, clipboard, Clash YAML, JSON, or **QR code** (from file or straight from your screen); export subscriptions as QR; built-in server/subscription editors; server **Archive** to hide unused nodes cleanly.
+- **Native Windows 11 polish:** Custom rounded **Tray Flyout** with server search and routing profile switcher, dark/light themes with 6 accent colors, `reduce-motion` support, global hotkey (`Ctrl+Alt+T`), sleep/wake recovery, and physical network-change detection.
+- **Power-user utilities:** Raw JSON Inspector (secrets redacted automatically), full or **settings-only** JSON backup/restore, built-in Network Trace Cleaner, and logs/telemetry kept in RAM with no background cache files on disk.
 
 ---
 
