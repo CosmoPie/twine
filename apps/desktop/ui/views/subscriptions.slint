@@ -1,0 +1,1016 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { AppData, Logic } from "../globals.slint";
+import {
+    TwinePageHeader, TwineSectionTitle, TwineSection, TwineButton, TwineSegButton,
+    TwineTextField, TwineToggleRow, TwineSelectRow, TwineActionRow,
+    TwineNavRow, TwineInfoRow, TwineExclusionPanel, TwineCollapse,
+    TwineAutoGroupRow, TwineAutoSelectEditor, TwineAnimatedPage, TwineSegTrack,
+} from "../components.slint";
+
+component SubBreadcrumb inherits HorizontalLayout {
+    in property <string> current-title;
+    callback parent-clicked();
+
+    spacing: 10px;
+    padding-right: 12px;
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: 7px;
+        horizontal-stretch: 1;
+
+        Text {
+            text: "Subscriptions";
+            font-size: 19px;
+            font-weight: 600;
+            color: p-touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+            vertical-alignment: center;
+
+            p-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.parent-clicked(); }
+            }
+        }
+
+        Text {
+            text: "/";
+            font-size: 16px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.current-title;
+            font-size: 19px;
+            font-weight: 600;
+            color: Theme.accent;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 0;
+
+        HorizontalLayout {
+            spacing: 6px;
+            @children
+        }
+    }
+}
+
+export component SubscriptionsView inherits Rectangle {
+    clip: true;
+
+    // 0 = List, 1 = Subscription settings, 2 = Ping/Speed exclusions, 3 = Auto-Select group editor
+    in-out property <int> sub-page: 0;
+    private property <int> prev-page: 0;
+    private property <int> page-dir: 1;
+
+    pure function page-depth(p: int) -> int {
+        if (p == 0) { return 0; }
+        if (p == 1) { return 1; }
+        return 2;
+    }
+
+    in property <bool> is-active: true;
+    changed is-active => {
+        if (!root.is-active) {
+            root.confirm-delete = false;
+            root.ed-confirm-delete = false;
+        }
+    }
+
+    changed sub-page => {
+        root.page-dir = root.page-depth(root.sub-page) >= root.page-depth(root.prev-page) ? 1 : -1;
+        root.prev-page = root.sub-page;
+        root.confirm-delete = false;
+        root.ed-confirm-delete = false;
+    }
+
+    private property <string> import-draft: "";
+    private property <int> excl-scope: 0; // 0 = Ping, 1 = Speed
+    private property <string> excl-filter: "";
+    private property <bool> confirm-delete: false;
+
+    // Auto-select group editor drafts
+    private property <string> ed-group-id: AppData.auto-editor-group.id;
+    private property <string> ed-name: AppData.auto-editor-group.name;
+    private property <int> ed-icon: AppData.auto-editor-group.icon-idx;
+    private property <bool> ed-enabled: AppData.auto-editor-group.enabled;
+    private property <int> ed-mode: AppData.auto-editor-group.mode-idx;
+    private property <string> ed-keywords: AppData.auto-editor-group.keywords;
+    private property <string> ed-filter: "";
+    private property <bool> ed-confirm-delete: false;
+
+    private property <string> sync-ed-id: AppData.auto-editor-group.id;
+    changed sync-ed-id => {
+        if (root.sub-page == 3 && AppData.auto-editor-group.id != "") {
+            root.ed-group-id = AppData.auto-editor-group.id;
+            root.ed-name = AppData.auto-editor-group.name;
+            root.ed-icon = AppData.auto-editor-group.icon-idx;
+            root.ed-enabled = AppData.auto-editor-group.enabled;
+            root.ed-mode = AppData.auto-editor-group.mode-idx;
+            root.ed-keywords = AppData.auto-editor-group.keywords;
+            root.ed-filter = "";
+            root.ed-confirm-delete = false;
+        }
+    }
+
+    // Selected subscription editor state (initialized from AppData.active-edit-sub so M4/M5 restore cleanly)
+    private property <string> edit-id: AppData.active-edit-sub.id;
+    private property <string> edit-title: AppData.active-edit-sub.title;
+    private property <string> edit-source: AppData.active-edit-sub.source-label;
+    private property <string> edit-meta: AppData.active-edit-sub.meta;
+    private property <int> edit-count: AppData.active-edit-sub.node-count;
+    private property <bool> edit-remote: AppData.active-edit-sub.has-remote;
+    private property <string> edit-name: AppData.active-edit-sub.custom-name;
+    private property <string> edit-ua: AppData.active-edit-sub.custom-ua;
+    private property <bool> edit-send-hwid: AppData.active-edit-sub.send-hwid;
+    private property <int> edit-interval-idx: AppData.active-edit-sub.interval-idx;
+    private property <string> edit-timeout: AppData.active-edit-sub.timeout-secs;
+    private property <int> edit-sort-idx: AppData.active-edit-sub.sort-idx;
+    private property <bool> edit-auto-update: AppData.active-edit-sub.auto-update-on-start;
+    private property <bool> edit-auto-ping: AppData.active-edit-sub.auto-ping-on-start;
+    private property <string> edit-url: AppData.active-edit-sub.url;
+    private property <int> edit-ping-type-idx: AppData.active-edit-sub.ping-type-idx;
+    private property <int> edit-ping-mode-idx: AppData.active-edit-sub.ping-mode-idx;
+    private property <string> edit-ping-url: AppData.active-edit-sub.ping-url;
+    private property <string> edit-ping-conc: AppData.active-edit-sub.ping-concurrency;
+    private property <int> edit-speed-provider-idx: AppData.active-edit-sub.speed-provider-idx;
+    private property <int> edit-speed-with-ping-idx: AppData.active-edit-sub.speed-with-ping-idx;
+
+    private property <string> pending-sync: AppData.pending-edit-sub-id;
+    changed pending-sync => {
+        if (AppData.pending-edit-sub-id != "") {
+            root.edit-id = AppData.active-edit-sub.id;
+            root.edit-title = AppData.active-edit-sub.title;
+            root.edit-source = AppData.active-edit-sub.source-label;
+            root.edit-meta = AppData.active-edit-sub.meta;
+            root.edit-count = AppData.active-edit-sub.node-count;
+            root.edit-remote = AppData.active-edit-sub.has-remote;
+            root.edit-name = AppData.active-edit-sub.custom-name;
+            root.edit-ua = AppData.active-edit-sub.custom-ua;
+            root.edit-send-hwid = AppData.active-edit-sub.send-hwid;
+            root.edit-interval-idx = AppData.active-edit-sub.interval-idx;
+            root.edit-timeout = AppData.active-edit-sub.timeout-secs;
+            root.edit-sort-idx = AppData.active-edit-sub.sort-idx;
+            root.edit-auto-update = AppData.active-edit-sub.auto-update-on-start;
+            root.edit-auto-ping = AppData.active-edit-sub.auto-ping-on-start;
+            root.edit-url = AppData.active-edit-sub.url;
+            root.edit-ping-type-idx = AppData.active-edit-sub.ping-type-idx;
+            root.edit-ping-mode-idx = AppData.active-edit-sub.ping-mode-idx;
+            root.edit-ping-url = AppData.active-edit-sub.ping-url;
+            root.edit-ping-conc = AppData.active-edit-sub.ping-concurrency;
+            root.edit-speed-provider-idx = AppData.active-edit-sub.speed-provider-idx;
+            root.edit-speed-with-ping-idx = AppData.active-edit-sub.speed-with-ping-idx;
+            root.confirm-delete = false;
+            root.sub-page = 1;
+            AppData.pending-edit-sub-id = "";
+        }
+    }
+
+    // =========================================================================
+    // SUB-PAGE 0: CLEAN SUBSCRIPTIONS LIST (click any subscription to configure)
+    // =========================================================================
+    TwineAnimatedPage {
+        active: root.sub-page == 0;
+        enter-x: root.page-dir * 20px;
+        width: parent.width;
+        height: parent.height;
+
+    VerticalLayout {
+        padding-left: 20px;
+        padding-right: 10px;
+        padding-top: 16px;
+        padding-bottom: 12px;
+        spacing: 12px;
+        width: parent.width;
+        height: parent.height;
+
+        TwinePageHeader {
+            title: "Subscriptions";
+
+            if AppData.sub-notice != "" : Text {
+                text: AppData.sub-notice;
+                font-size: 12px;
+                font-weight: 500;
+                color: Theme.accent;
+                vertical-alignment: center;
+            }
+
+            TwineButton {
+                label: "Refresh all";
+                clicked => { Logic.refresh-subscription(); }
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+
+            VerticalLayout {
+                padding-top: 2px;
+                padding-right: 12px;
+                padding-bottom: 10px;
+                spacing: 8px;
+                alignment: start;
+
+                // Import bar (URL / URI + QR image + 1s screen capture)
+                TwineSection {
+                    TwineActionRow {
+                        label: "Add subscription or URI";
+
+                        TwineTextField {
+                            width: 280px;
+                            placeholder: "https://... or vless://...";
+                            text <=> root.import-draft;
+                            accepted(v) => {
+                                Logic.import-input(v);
+                                root.import-draft = "";
+                            }
+                        }
+
+                        TwineButton {
+                            min-width: 64px;
+                            label: "Add";
+                            primary: true;
+                            clicked => {
+                                Logic.import-input(root.import-draft);
+                                root.import-draft = "";
+                            }
+                        }
+                    }
+
+                    TwineActionRow {
+                        label: "Import from QR code";
+                        description: "Pick an image file or capture a QR code from your screen after 1 second.";
+                        show-divider: false;
+
+                        TwineButton {
+                            label: "From QR image";
+                            clicked => { Logic.import-qr-file(); }
+                        }
+
+                        TwineButton {
+                            label: AppData.is-scanning-qr ? "Scanning" : "Scan screen (1s)";
+                            loading: AppData.is-scanning-qr;
+                            disabled: AppData.is-scanning-qr;
+                            clicked => { Logic.import-qr-screen(); }
+                        }
+                    }
+                }
+
+                Rectangle { height: 2px; }
+
+                TwineSectionTitle { title: "Your subscriptions"; }
+
+                if AppData.settings-subs.length == 0 : TwineSection {
+                    TwineInfoRow {
+                        label: "No subscriptions yet";
+                        value: "Paste a URL or URI above to add one";
+                        show-divider: false;
+                    }
+                }
+
+                if AppData.settings-subs.length > 0 : TwineSection {
+                    for sub[idx] in AppData.settings-subs : TwineNavRow {
+                        label: sub.title;
+                        status: "\{sub.source-label} · \{sub.node-count}";
+                        show-divider: idx + 1 < AppData.settings-subs.length;
+                        clicked => {
+                            AppData.active-edit-sub = sub;
+                            Logic.open-subscription-settings(sub.id);
+                            root.edit-id = sub.id;
+                            root.edit-title = sub.title;
+                            root.edit-source = sub.source-label;
+                            root.edit-meta = sub.meta;
+                            root.edit-count = sub.node-count;
+                            root.edit-remote = sub.has-remote;
+                            root.edit-name = sub.custom-name;
+                            root.edit-ua = sub.custom-ua;
+                            root.edit-send-hwid = sub.send-hwid;
+                            root.edit-interval-idx = sub.interval-idx;
+                            root.edit-timeout = sub.timeout-secs;
+                            root.edit-sort-idx = sub.sort-idx;
+                            root.edit-auto-update = sub.auto-update-on-start;
+                            root.edit-auto-ping = sub.auto-ping-on-start;
+                            root.edit-url = sub.url;
+                            root.edit-ping-type-idx = sub.ping-type-idx;
+                            root.edit-ping-mode-idx = sub.ping-mode-idx;
+                            root.edit-ping-url = sub.ping-url;
+                            root.edit-ping-conc = sub.ping-concurrency;
+                            root.edit-speed-provider-idx = sub.speed-provider-idx;
+                            root.edit-speed-with-ping-idx = sub.speed-with-ping-idx;
+                            root.confirm-delete = false;
+                            root.sub-page = 1;
+                        }
+                    }
+                }
+
+                Text {
+                    text: "Click any subscription to configure its own name, sorting, HWID, User-Agent, timeout, and auto-update.";
+                    font-size: 11.5px;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+            }
+        }
+    }
+    }
+
+    // =========================================================================
+    // SUB-PAGE 1: INDIVIDUAL SUBSCRIPTION SETTINGS
+    // =========================================================================
+    TwineAnimatedPage {
+        active: root.sub-page == 1;
+        enter-x: root.page-dir * 20px;
+        width: parent.width;
+        height: parent.height;
+
+    VerticalLayout {
+        padding-left: 20px;
+        padding-right: 10px;
+        padding-top: 16px;
+        padding-bottom: 12px;
+        spacing: 12px;
+        width: parent.width;
+        height: parent.height;
+
+        SubBreadcrumb {
+            current-title: root.edit-title != "" ? root.edit-title : AppData.active-edit-sub.title;
+            parent-clicked => { root.sub-page = 0; }
+
+            TwineButton {
+                label: "Edit config";
+                clicked => { Logic.open-sub-editor(root.edit-id); }
+            }
+
+            if root.edit-remote : TwineButton {
+                label: "Refresh";
+                clicked => { Logic.refresh-sub-by-id(root.edit-id); }
+            }
+
+            TwineButton {
+                label: "Save";
+                primary: true;
+                clicked => {
+                    Logic.save-sub-settings(
+                        root.edit-id,
+                        root.edit-name,
+                        root.edit-ua,
+                        root.edit-send-hwid,
+                        root.edit-interval-idx,
+                        root.edit-timeout,
+                        root.edit-sort-idx,
+                        root.edit-auto-update,
+                        root.edit-auto-ping,
+                        root.edit-ping-type-idx,
+                        root.edit-ping-mode-idx,
+                        root.edit-ping-url,
+                        root.edit-ping-conc,
+                        root.edit-speed-provider-idx,
+                        root.edit-speed-with-ping-idx,
+                    );
+                    root.sub-page = 0;
+                }
+            }
+
+            TwineButton {
+                label: "Back";
+                clicked => { root.sub-page = 0; }
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+
+            VerticalLayout {
+                padding-top: 2px;
+                padding-right: 12px;
+                padding-bottom: 10px;
+                spacing: 8px;
+                alignment: start;
+
+                TwineSectionTitle { title: "General"; }
+
+                TwineSection {
+                    TwineActionRow {
+                        label: "Display name";
+                        description: "Empty resets to provider title.";
+
+                        TwineTextField {
+                            width: 260px;
+                            placeholder: root.edit-title;
+                            text <=> root.edit-name;
+                        }
+                    }
+
+                    TwineSelectRow {
+                        label: "Sort servers by";
+                        options: ["Default", "Name", "Ping", "Speed"];
+                        current-index: root.edit-sort-idx;
+                        control-width: 176px;
+                        show-divider: false;
+                        selected(i) => { root.edit-sort-idx = i; }
+                    }
+                }
+
+                Rectangle { height: 2px; }
+
+                TwineSectionTitle { title: "Privacy & Request"; }
+
+                TwineSection {
+                    TwineToggleRow {
+                        label: "Send X-HWID";
+                        description: root.edit-send-hwid
+                            ? "ON — sends random install UUID to this provider."
+                            : "OFF — X-HWID header is not sent.";
+                        checked: root.edit-send-hwid;
+                        toggled(v) => { root.edit-send-hwid = v; }
+                    }
+
+                    TwineActionRow {
+                        label: "User-Agent";
+                        description: "Empty uses default Twine/0.1.0.";
+
+                        TwineTextField {
+                            width: 260px;
+                            show-clear-button: false;
+                            placeholder: "Twine/0.1.0 (sing-box; Xray)";
+                            text <=> root.edit-ua;
+                        }
+
+                        TwineButton {
+                            label: "Reset";
+                            clicked => { root.edit-ua = ""; }
+                        }
+                    }
+
+                    TwineActionRow {
+                        label: "Request timeout (sec)";
+                        description: "Range 3–120 seconds (default 20).";
+                        show-divider: false;
+
+                        TwineTextField {
+                            width: 108px;
+                            mono: true;
+                            show-clear-button: false;
+                            placeholder: "20";
+                            text <=> root.edit-timeout;
+                        }
+                    }
+                }
+
+                Rectangle { height: 2px; }
+
+                TwineSectionTitle { title: "Automation"; }
+
+                TwineSection {
+                    TwineToggleRow {
+                        label: "Auto-update on startup";
+                        description: "Refresh this subscription automatically when Twine launches.";
+                        checked: root.edit-auto-update;
+                        toggled(v) => { root.edit-auto-update = v; }
+                    }
+
+                    TwineToggleRow {
+                        label: "Auto-ping on startup";
+                        description: "Measure TCP latency for this subscription's servers on launch.";
+                        checked: root.edit-auto-ping;
+                        toggled(v) => { root.edit-auto-ping = v; }
+                    }
+
+                    TwineSelectRow {
+                        label: "Auto-update interval";
+                        options: ["Off", "1 hour", "3 hours", "6 hours", "12 hours", "24 hours"];
+                        current-index: root.edit-interval-idx;
+                        control-width: 176px;
+                        show-divider: false;
+                        selected(i) => { root.edit-interval-idx = i; }
+                    }
+                }
+
+                Rectangle { height: 2px; }
+
+                TwineSectionTitle { title: "Ping & Speed Test"; }
+
+                TwineSection {
+                    TwineSelectRow {
+                        label: "Ping type";
+                        options: ["Default", "via Proxy GET", "via Proxy HEAD", "TCP", "ICMP"];
+                        current-index: root.edit-ping-type-idx;
+                        control-width: 176px;
+                        selected(i) => { root.edit-ping-type-idx = i; }
+                    }
+
+                    TwineSelectRow {
+                        label: "Proxy ping mode";
+                        options: ["Default", "keepalive", "double"];
+                        current-index: root.edit-ping-mode-idx;
+                        control-width: 176px;
+                        selected(i) => { root.edit-ping-mode-idx = i; }
+                    }
+
+                    TwineActionRow {
+                        label: "Test URL (via Proxy)";
+                        description: "Empty inherits global default.";
+
+                        TwineTextField {
+                            width: 310px;
+                            mono: true;
+                            show-clear-button: false;
+                            placeholder: AppData.settings-ping-url;
+                            text <=> root.edit-ping-url;
+                        }
+                    }
+
+                    TwineActionRow {
+                        label: "Concurrent servers";
+                        description: "Empty inherits global default (1–64; up to 15 via Proxy).";
+
+                        TwineTextField {
+                            width: 108px;
+                            mono: true;
+                            show-clear-button: false;
+                            placeholder: AppData.settings-ping-concurrency;
+                            text <=> root.edit-ping-conc;
+                        }
+                    }
+
+                    TwineSelectRow {
+                        label: "Speed test provider";
+                        options: ["Default", "Cloudflare (5 MB)", "Cloudflare (10 MB)", "CacheFly (10 MB)", "Speedtest (Ookla)"];
+                        current-index: root.edit-speed-provider-idx;
+                        control-width: 176px;
+                        selected(i) => { root.edit-speed-provider-idx = i; }
+                    }
+
+                    TwineSelectRow {
+                        label: "Also ping on speed test";
+                        options: ["Default", "On", "Off"];
+                        current-index: root.edit-speed-with-ping-idx;
+                        control-width: 176px;
+                        selected(i) => { root.edit-speed-with-ping-idx = i; }
+                    }
+
+                    TwineNavRow {
+                        label: "Exclude servers from Ping";
+                        description: "Saved across updates; forgotten when this subscription is deleted.";
+                        status: AppData.active-edit-sub.ping-excluded-count == 0
+                            ? "None"
+                            : "\{AppData.active-edit-sub.ping-excluded-count} excluded";
+                        clicked => {
+                            root.excl-scope = 0;
+                            root.excl-filter = "";
+                            Logic.load-sub-exclusions(root.edit-id, 0, "");
+                            root.sub-page = 2;
+                        }
+                    }
+
+                    TwineNavRow {
+                        label: "Exclude servers from Speed Test";
+                        description: "Saved across updates; forgotten when this subscription is deleted.";
+                        status: AppData.active-edit-sub.speed-excluded-count == 0
+                            ? "None"
+                            : "\{AppData.active-edit-sub.speed-excluded-count} excluded";
+                        clicked => {
+                            root.excl-scope = 1;
+                            root.excl-filter = "";
+                            Logic.load-sub-exclusions(root.edit-id, 1, "");
+                            root.sub-page = 2;
+                        }
+                    }
+
+                    TwineNavRow {
+                        label: "Archived servers";
+                        description: "Servers hidden via right-click from the Servers list. Click to view or restore.";
+                        status: AppData.active-edit-sub.archived-count == 0
+                            ? "None"
+                            : "\{AppData.active-edit-sub.archived-count} archived";
+                        show-divider: false;
+                        clicked => {
+                            root.excl-scope = 2;
+                            root.excl-filter = "";
+                            Logic.load-sub-exclusions(root.edit-id, 2, "");
+                            root.sub-page = 2;
+                        }
+                    }
+                }
+
+                Rectangle { height: 2px; }
+
+                TwineSectionTitle { title: "Auto-Select"; }
+
+                TwineSection {
+                    TwineToggleRow {
+                        label: "Enable auto-select";
+                        description: "Shows custom auto-select buttons at the top of this subscription.";
+                        checked: AppData.active-edit-sub.auto-select-enabled;
+                        show-divider: AppData.active-edit-sub.auto-select-enabled;
+                        toggled(v) => { Logic.set-sub-auto-enabled(root.edit-id, v); }
+                    }
+
+                    TwineCollapse {
+                        open: AppData.active-edit-sub.auto-select-enabled;
+                        slide-offset: 4px;
+
+                        for grp in AppData.active-edit-sub-auto-groups : TwineAutoGroupRow {
+                            icon-idx: grp.icon-idx;
+                            label: grp.name;
+                            status: grp.summary;
+                            enabled: grp.enabled;
+                            show-divider: true;
+                            clicked => {
+                                root.ed-group-id = grp.id;
+                                root.ed-name = grp.name;
+                                root.ed-icon = grp.icon-idx;
+                                root.ed-enabled = grp.enabled;
+                                root.ed-mode = grp.mode-idx;
+                                root.ed-keywords = grp.keywords;
+                                root.ed-filter = "";
+                                root.ed-confirm-delete = false;
+                                Logic.load-auto-group-editor(root.edit-id, grp.id, "");
+                                root.sub-page = 3;
+                            }
+                        }
+
+                        TwineActionRow {
+                            label: "Custom buttons";
+                            description: "Create Include or Exclude lists with any name and icon.";
+                            show-divider: false;
+
+                            TwineButton {
+                                label: "+ Add button";
+                                primary: true;
+                                clicked => {
+                                    root.ed-filter = "";
+                                    root.ed-confirm-delete = false;
+                                    Logic.add-auto-group(root.edit-id);
+                                    root.sub-page = 3;
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Rectangle { height: 2px; }
+
+                TwineSectionTitle { title: "Info"; }
+
+                TwineSection {
+                    TwineInfoRow {
+                        label: "Source";
+                        value: root.edit-source;
+                    }
+
+                    TwineInfoRow {
+                        label: "Servers";
+                        value: "\{root.edit-count}";
+                        mono: true;
+                    }
+
+                    if root.edit-meta != "" : TwineInfoRow {
+                        label: "Details";
+                        value: root.edit-meta;
+                    }
+
+                    if root.edit-remote : TwineActionRow {
+                        label: "Share subscription";
+                        description: "Copy the subscription URL or display it as a QR code.";
+
+                        TwineButton {
+                            label: "Copy URL";
+                            clicked => { Logic.copy-subscription-url(root.edit-id); }
+                        }
+
+                        TwineButton {
+                            label: "Export QR";
+                            primary: true;
+                            clicked => { Logic.export-subscription-qr(root.edit-id); }
+                        }
+                    }
+
+                    TwineActionRow {
+                        label: "Remove subscription";
+                        description: root.confirm-delete ? "Click Confirm to permanently remove this subscription and its servers." : "";
+                        show-divider: false;
+
+                        if root.confirm-delete : TwineButton {
+                            label: "Cancel";
+                            clicked => { root.confirm-delete = false; }
+                        }
+
+                        if root.confirm-delete : TwineButton {
+                            label: "Confirm delete";
+                            danger: true;
+                            clicked => {
+                                root.confirm-delete = false;
+                                Logic.delete-subscription(root.edit-id);
+                                root.sub-page = 0;
+                            }
+                        }
+
+                        if !root.confirm-delete : TwineButton {
+                            label: "Delete";
+                            danger: true;
+                            clicked => { root.confirm-delete = true; }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+
+    // =========================================================================
+    // SUB-PAGE 2: PING & SPEED TEST EXCLUSIONS
+    // =========================================================================
+    TwineAnimatedPage {
+        active: root.sub-page == 2;
+        enter-x: root.page-dir * 20px;
+        width: parent.width;
+        height: parent.height;
+
+    VerticalLayout {
+        padding-left: 20px;
+        padding-right: 10px;
+        padding-top: 16px;
+        padding-bottom: 12px;
+        spacing: 12px;
+        width: parent.width;
+        height: parent.height;
+
+        HorizontalLayout {
+            padding-right: 12px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: 7px;
+                horizontal-stretch: 1;
+
+                Text {
+                    text: "Subscriptions";
+                    font-size: 19px;
+                    font-weight: 600;
+                    color: ex-root-touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    vertical-alignment: center;
+
+                    ex-root-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.sub-page = 0; }
+                    }
+                }
+
+                Text { text: "/"; font-size: 16px; color: Theme.text-muted; vertical-alignment: center; }
+
+                Text {
+                    text: root.edit-title != "" ? root.edit-title : AppData.active-edit-sub.title;
+                    font-size: 19px;
+                    font-weight: 600;
+                    color: ex-sub-touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    vertical-alignment: center;
+                    overflow: elide;
+
+                    ex-sub-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.sub-page = 1; }
+                    }
+                }
+
+                Text { text: "/"; font-size: 16px; color: Theme.text-muted; vertical-alignment: center; }
+
+                Text {
+                    text: root.excl-scope == 2 ? "Archived Servers" : "Test Exclusions";
+                    font-size: 19px;
+                    font-weight: 600;
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                }
+            }
+
+            TwineSegTrack {
+                count: 3;
+                active-index: root.excl-scope;
+                width: 282px;
+
+                TwineSegButton {
+                    horizontal-stretch: 1;
+                    show-active-bg: false;
+                    label: "Ping (\{AppData.active-edit-sub.ping-excluded-count})";
+                    active: root.excl-scope == 0;
+                    clicked => {
+                        root.excl-scope = 0;
+                        root.excl-filter = "";
+                        Logic.load-sub-exclusions(root.edit-id, 0, "");
+                    }
+                }
+
+                TwineSegButton {
+                    horizontal-stretch: 1;
+                    show-active-bg: false;
+                    label: "Speed (\{AppData.active-edit-sub.speed-excluded-count})";
+                    active: root.excl-scope == 1;
+                    clicked => {
+                        root.excl-scope = 1;
+                        root.excl-filter = "";
+                        Logic.load-sub-exclusions(root.edit-id, 1, "");
+                    }
+                }
+
+                TwineSegButton {
+                    horizontal-stretch: 1;
+                    show-active-bg: false;
+                    label: "Archive (\{AppData.active-edit-sub.archived-count})";
+                    active: root.excl-scope == 2;
+                    clicked => {
+                        root.excl-scope = 2;
+                        root.excl-filter = "";
+                        Logic.load-sub-exclusions(root.edit-id, 2, "");
+                    }
+                }
+            }
+
+            TwineButton {
+                label: "Back";
+                clicked => { root.sub-page = 1; }
+            }
+        }
+
+        TwineExclusionPanel {
+            items: AppData.sub-excl-items;
+            empty-text: "No servers matching the filter.";
+            include-label: root.excl-scope == 2 ? "Restore all" : "Include all";
+            exclude-label: root.excl-scope == 2 ? "Archive all" : "Exclude all";
+            badge-text: root.excl-scope == 2 ? "Archived" : "Excluded";
+            filter-text <=> root.excl-filter;
+            filter-edited(t) => { Logic.load-sub-exclusions(root.edit-id, root.excl-scope, t); }
+            toggle-item(key) => { Logic.toggle-sub-exclusion(root.edit-id, root.excl-scope, key); }
+            include-all => { Logic.set-all-sub-exclusions(root.edit-id, root.excl-scope, false, root.excl-filter); }
+            exclude-all => { Logic.set-all-sub-exclusions(root.edit-id, root.excl-scope, true, root.excl-filter); }
+        }
+    }
+    }
+
+    // =========================================================================
+    // SUB-PAGE 3: CUSTOM AUTO-SELECT BUTTON EDITOR
+    // =========================================================================
+    TwineAnimatedPage {
+        active: root.sub-page == 3;
+        enter-x: root.page-dir * 20px;
+        width: parent.width;
+        height: parent.height;
+
+    VerticalLayout {
+        padding-left: 20px;
+        padding-right: 10px;
+        padding-top: 16px;
+        padding-bottom: 12px;
+        spacing: 12px;
+        width: parent.width;
+        height: parent.height;
+
+        HorizontalLayout {
+            padding-right: 12px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: 7px;
+                horizontal-stretch: 1;
+
+                Text {
+                    text: "Subscriptions";
+                    font-size: 19px;
+                    font-weight: 600;
+                    color: ae-root-touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    vertical-alignment: center;
+
+                    ae-root-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.sub-page = 0; }
+                    }
+                }
+
+                Text { text: "/"; font-size: 16px; color: Theme.text-muted; vertical-alignment: center; }
+
+                Text {
+                    text: root.edit-title != "" ? root.edit-title : AppData.active-edit-sub.title;
+                    font-size: 19px;
+                    font-weight: 600;
+                    color: ae-sub-touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    vertical-alignment: center;
+                    overflow: elide;
+
+                    ae-sub-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.sub-page = 1; }
+                    }
+                }
+
+                Text { text: "/"; font-size: 16px; color: Theme.text-muted; vertical-alignment: center; }
+
+                Text {
+                    text: root.ed-name != "" ? root.ed-name : "Auto-Select";
+                    font-size: 19px;
+                    font-weight: 600;
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            if AppData.sub-notice != "" : Text {
+                text: AppData.sub-notice;
+                font-size: 12px;
+                font-weight: 500;
+                color: Theme.accent;
+                vertical-alignment: center;
+            }
+
+            TwineButton {
+                label: "Save";
+                primary: true;
+                clicked => {
+                    Logic.save-auto-group(
+                        root.edit-id,
+                        root.ed-group-id,
+                        root.ed-name,
+                        root.ed-icon,
+                        root.ed-enabled,
+                        root.ed-mode,
+                        root.ed-keywords,
+                    );
+                }
+            }
+
+            TwineButton {
+                label: "Back";
+                clicked => { root.sub-page = 1; }
+            }
+        }
+
+        TwineAutoSelectEditor {
+            group-name <=> root.ed-name;
+            icon-idx <=> root.ed-icon;
+            group-enabled <=> root.ed-enabled;
+            mode-idx <=> root.ed-mode;
+            keywords-draft <=> root.ed-keywords;
+            filter-text <=> root.ed-filter;
+            active-count: AppData.auto-editor-active-count;
+            items: AppData.auto-editor-items;
+            confirm-delete <=> root.ed-confirm-delete;
+            save-clicked => {
+                Logic.save-auto-group(
+                    root.edit-id,
+                    root.ed-group-id,
+                    root.ed-name,
+                    root.ed-icon,
+                    root.ed-enabled,
+                    root.ed-mode,
+                    root.ed-keywords,
+                );
+            }
+            mode-changed(m) => {
+                Logic.save-auto-group(
+                    root.edit-id,
+                    root.ed-group-id,
+                    root.ed-name,
+                    root.ed-icon,
+                    root.ed-enabled,
+                    m,
+                    root.ed-keywords,
+                );
+            }
+            keywords-applied(kw) => {
+                Logic.save-auto-group(
+                    root.edit-id,
+                    root.ed-group-id,
+                    root.ed-name,
+                    root.ed-icon,
+                    root.ed-enabled,
+                    root.ed-mode,
+                    kw,
+                );
+            }
+            filter-edited(t) => {
+                Logic.load-auto-group-editor(root.edit-id, root.ed-group-id, t);
+            }
+            toggle-server(key) => {
+                Logic.toggle-auto-group-key(root.edit-id, root.ed-group-id, key);
+            }
+            bulk-set(list-all) => {
+                Logic.set-all-auto-group-keys(root.edit-id, root.ed-group-id, list-all, root.ed-filter);
+            }
+            delete-clicked => {
+                Logic.delete-auto-group(root.edit-id, root.ed-group-id);
+                root.sub-page = 1;
+            }
+        }
+    }
+    }
+}

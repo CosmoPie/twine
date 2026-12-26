@@ -1,0 +1,97 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/twine-core",
+    "crates/twine-ipc",
+    "crates/twine-win",
+    "apps/desktop",
+    "apps/service",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+publish = false
+license = "GPL-3.0-only"
+description = "Native Windows 11 dual-core (sing-box + Xray-core) VPN/proxy client built with Rust and Slint with zero SSD wear"
+repository = "https://github.com/CosmoPie/twine"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+module_name_repetitions = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+
+[workspace.dependencies]
+twine-core = { path = "crates/twine-core" }
+twine-ipc = { path = "crates/twine-ipc" }
+twine-win = { path = "crates/twine-win" }
+
+anyhow = "1.0"
+base64 = "0.22"
+futures-util = "0.3"
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "bmp", "webp"] }
+ipnet = { version = "2.11", features = ["serde"] }
+percent-encoding = "2.3"
+qrcode = { version = "0.14", default-features = false }
+rand = "0.9"
+raw-window-handle = "0.6"
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "gzip", "deflate", "charset", "http2", "json", "socks"] }
+rqrr = "0.8"
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+serde_yaml_ng = "0.10"
+sha2 = "0.10"
+slint = { version = "1.19", features = ["renderer-software", "raw-window-handle-06"] }
+slint-build = "1.19"
+thiserror = "2.0"
+tokio = { version = "1.44", features = ["rt-multi-thread", "net", "time", "sync", "io-util", "macros"] }
+tokio-tungstenite = "0.26"
+url = "2.5"
+uuid = { version = "1.16", features = ["v4", "serde"] }
+windows = { version = "0.61", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Dwm",
+    "Win32_Graphics_Gdi",
+    "Win32_Media",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinInet",
+    "Win32_Networking_WinSock",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_DataExchange",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_Pipes",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+    "Win32_UI_Controls_Dialogs",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell",
+    "Win32_UI_WindowsAndMessaging",
+] }
+windows-service = "0.8"
+
+# Keep debug builds smooth at 120-240 Hz: compile Slint, FemtoVG, font shaping,
+# and image crates with full optimizations while keeping workspace rebuilds fast.
+[profile.dev]
+opt-level = 1
+
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

@@ -1,0 +1,77 @@
+export global Theme {
+    in-out property <bool> dark-mode: true;
+    // 0 = Crimson (default), 1 = Ruby, 2 = Emerald, 3 = Cobalt, 4 = Violet, 5 = Amber
+    in-out property <int> accent-idx: 0;
+    // Mirrors Windows SPI_GETCLIENTAREAANIMATION (inverted) for accessible reduced motion
+    in-out property <bool> reduce-motion: false;
+
+    // Strictly achromatic neutral grays (R == G == B: neither warm nor cold, non-OLED)
+    out property <color> bg-canvas: dark-mode ? #171717 : #f3f3f3;
+    out property <color> bg-sidebar: dark-mode ? #1f1f1f : #fafafa;
+    out property <color> bg-card: dark-mode ? #262626 : #ffffff;
+    out property <color> bg-card-hover: dark-mode ? #313131 : #f2f2f2;
+    out property <color> bg-row-selected: dark-mode ? #343434 : #eaeaea;
+    out property <color> bg-input: dark-mode ? #1b1b1b : #f5f5f5;
+
+    // Crisp neutral hairlines
+    out property <color> border-subtle: dark-mode ? rgba(255, 255, 255, 0.09) : rgba(0, 0, 0, 0.08);
+    out property <color> border-strong: dark-mode ? rgba(255, 255, 255, 0.18) : rgba(0, 0, 0, 0.16);
+
+    // High-legibility neutral text ladder
+    out property <color> text-primary: dark-mode ? #f2f2f2 : #171717;
+    out property <color> text-secondary: dark-mode ? #b0b0b0 : #525252;
+    out property <color> text-muted: dark-mode ? #9a9a9a : #5f5f5f;
+
+    // Calm neutral active controls
+    out property <color> ctrl-active-bg: dark-mode ? #3d3d3d : #e3e3e3;
+    out property <color> ctrl-active-fg: dark-mode ? #f7f7f7 : #141414;
+
+    // User-selectable accent color (default 0: rich raspberry-crimson red)
+    out property <color> accent: accent-idx == 1
+        ? (dark-mode ? #e0483e : #c22d25)
+        : (accent-idx == 2
+            ? (dark-mode ? #3ab978 : #1f8a54)
+            : (accent-idx == 3
+                ? (dark-mode ? #4c8bf5 : #2563eb)
+                : (accent-idx == 4
+                    ? (dark-mode ? #9b6dff : #7c3aed)
+                    : (accent-idx == 5
+                        ? (dark-mode ? #e59a2e : #b4690e)
+                        : (dark-mode ? #e1365c : #c41e47)))));
+
+    out property <color> accent-hover: accent-idx == 1
+        ? (dark-mode ? #ec5c52 : #a5221b)
+        : (accent-idx == 2
+            ? (dark-mode ? #48c987 : #187245)
+            : (accent-idx == 3
+                ? (dark-mode ? #669df7 : #1d4ed8)
+                : (accent-idx == 4
+                    ? (dark-mode ? #ad85ff : #6d28d9)
+                    : (accent-idx == 5
+                        ? (dark-mode ? #eea945 : #99580b)
+                        : (dark-mode ? #ee4b6f : #a6173b)))));
+
+    out property <color> accent-soft: accent-idx == 1
+        ? (dark-mode ? rgba(224, 72, 62, 0.17) : rgba(194, 45, 37, 0.12))
+        : (accent-idx == 2
+            ? (dark-mode ? rgba(58, 185, 120, 0.16) : rgba(31, 138, 84, 0.12))
+            : (accent-idx == 3
+                ? (dark-mode ? rgba(76, 139, 245, 0.17) : rgba(37, 99, 235, 0.12))
+                : (accent-idx == 4
+                    ? (dark-mode ? rgba(155, 109, 255, 0.17) : rgba(124, 58, 237, 0.12))
+                    : (accent-idx == 5
+                        ? (dark-mode ? rgba(229, 154, 46, 0.17) : rgba(180, 105, 14, 0.12))
+                        : (dark-mode ? rgba(225, 54, 92, 0.17) : rgba(196, 30, 71, 0.12))))));
+
+    out property <color> accent-fg: #ffffff;
+
+    // Semantic status tokens (independent of chosen brand accent)
+    out property <color> success: dark-mode ? #3ab978 : #1f8a54;
+    out property <color> success-soft: dark-mode ? rgba(58, 185, 120, 0.14) : rgba(31, 138, 84, 0.12);
+
+    out property <color> warning: dark-mode ? #e59a2e : #b4690e;
+    out property <color> warning-soft: dark-mode ? rgba(229, 154, 46, 0.14) : rgba(180, 105, 14, 0.12);
+
+    out property <color> danger: dark-mode ? #e05252 : #b91c1c;
+    out property <color> danger-soft: dark-mode ? rgba(224, 82, 82, 0.15) : rgba(185, 28, 28, 0.12);
+}

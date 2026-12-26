@@ -1,0 +1,205 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import {
+    TwineButton, TwineTextField, TwineSection, TwineDivider,
+} from "../components.slint";
+
+export component SubEditorDialog inherits Rectangle {
+    in property <bool> open: false;
+    in property <string> sub-id: "";
+    in property <string> sub-title: "";
+    in property <string> url: "";
+    in property <string> content: "";
+    in property <string> error-text: "";
+
+    callback save(string, string, string); // (sub_id, url, content)
+    callback copy-content(string);
+    callback close();
+
+    private property <float> prog: 0.0;
+    states [
+        shown when root.open : {
+            prog: 1.0;
+            in { animate prog { duration: 200ms; easing: cubic-bezier(0.16, 1, 0.3, 1); } }
+            out { animate prog { duration: 130ms; easing: cubic-bezier(0.4, 0, 1, 1); } }
+        }
+    ]
+
+    private property <string> d-url: "";
+    private property <string> d-content: "";
+
+    private property <bool> watch-open: root.open;
+    changed watch-open => {
+        if (root.open) {
+            root.d-url = root.url;
+            root.d-content = root.content;
+        }
+    }
+
+    visible: self.prog > 0.01;
+    background: transparent;
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.dark-mode ? rgba(0, 0, 0, 0.52) : rgba(0, 0, 0, 0.24);
+        opacity: root.prog;
+
+        TouchArea {
+            enabled: root.open;
+            clicked => { root.close(); }
+        }
+    }
+
+    Rectangle {
+        width: min(620px, parent.width - 36px);
+        height: min(540px, parent.height - 40px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + 10px * (1.0 - root.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
+        border-radius: 11px;
+        background: Theme.bg-card;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        opacity: root.prog;
+        transform-scale: Theme.reduce-motion ? 1.0 : (0.96 + 0.04 * root.prog);
+        clip: true;
+
+        TouchArea { enabled: root.open; }
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    spacing: 1px;
+
+                    Text {
+                        text: "Edit subscription config";
+                        font-size: 16px;
+                        font-weight: 600;
+                        color: Theme.text-primary;
+                    }
+
+                    Text {
+                        text: root.sub-title;
+                        font-size: 11.5px;
+                        color: Theme.text-muted;
+                        overflow: elide;
+                    }
+                }
+
+                TwineButton {
+                    label: "Close";
+                    clicked => { root.close(); }
+                }
+            }
+
+            // Editable subscription URL
+            TwineSection {
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    spacing: 10px;
+
+                    Text {
+                        text: "Source URL";
+                        width: 84px;
+                        font-size: 12px;
+                        color: Theme.text-secondary;
+                        vertical-alignment: center;
+                    }
+
+                    TwineTextField {
+                        horizontal-stretch: 1;
+                        mono: true;
+                        placeholder: "https://... (empty = local subscription)";
+                        text <=> root.d-url;
+                    }
+                }
+            }
+
+            Text {
+                text: "Servers config (one URI per line, Base64, Clash YAML, sing-box or Xray JSON):";
+                font-size: 11.5px;
+                color: Theme.text-secondary;
+            }
+
+            // Multi-line editable raw config / URIs (styled cleanly to match Twine palette)
+            TwineSection {
+                vertical-stretch: 1;
+                background: Theme.bg-input;
+
+                ScrollView {
+                    vertical-stretch: 1;
+                    content-width: self.visible-width;
+
+                    VerticalLayout {
+                        padding: 12px;
+                        alignment: start;
+
+                        TextInput {
+                            single-line: false;
+                            wrap: word-wrap;
+                            font-family: "Consolas";
+                            font-size: 11.5px;
+                            color: Theme.text-primary;
+                            selection-background-color: Theme.accent-soft;
+                            selection-foreground-color: Theme.text-primary;
+                            text <=> root.d-content;
+                        }
+                    }
+                }
+            }
+
+            if root.error-text != "" : Rectangle {
+                border-radius: 7px;
+                background: Theme.danger-soft;
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+
+                    Text {
+                        text: root.error-text;
+                        font-size: 11.5px;
+                        color: Theme.danger;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+
+            TwineDivider {}
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                TwineButton {
+                    label: "Copy all";
+                    clicked => { root.copy-content(root.d-content); }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                TwineButton {
+                    label: "Cancel";
+                    clicked => { root.close(); }
+                }
+
+                TwineButton {
+                    label: "Save";
+                    primary: true;
+                    clicked => { root.save(root.sub-id, root.d-url, root.d-content); }
+                }
+            }
+        }
+    }
+}

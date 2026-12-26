@@ -1,0 +1,28 @@
+name: "Feature Request / Предложение по улучшению"
+description: "Suggest a new feature or improvement / Предложить новую функцию или улучшение"
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: "Problem or Motivation / Проблема или задача"
+      description: "What problem would this feature solve? / Какую задачу решает это предложение?"
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: "Proposed Solution / Предлагаемое решение"
+      description: "Describe how you envision it working / Опишите, как это должно работать"
+    validations:
+      required: true
+
+  - type: checkboxes
+    id: invariants
+    attributes:
+      label: "Project Invariants / Соответствие принципам Twine"
+      options:
+        - label: "Respects Zero SSD Wear (no persistent cache_file / disk logs) / Не нарушает Zero SSD Wear"
+        - label: "Works natively without Electron/WebView / Не требует Electron/WebView"

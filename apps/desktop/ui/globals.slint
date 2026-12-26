@@ -1,0 +1,570 @@
+export struct NodeItem {
+    id: string,
+    name: string,
+    country-code: string,
+    flag: image,
+    server: string,
+    badge: string,
+    is-tandem: bool,
+    selected: bool,
+    ping-text: string,
+    ping-tier: int,       // 0 = none, 1 = fast (<120ms), 2 = medium (<300ms), 3 = slow/timeout
+    speed-text: string,
+    has-speed: bool,
+}
+
+export struct NoticeItem {
+    text: string,
+    has-bar: bool,
+    ratio: float,
+}
+
+export struct AutoSelectBtnItem {
+    id: string,         // "auto:global:<group_id>" or "auto:<sub_id>:<group_id>"
+    group-id: string,
+    label: string,
+    meta: string,       // "GLOBAL · 12" or "URLTEST · 29"
+    icon-idx: int,      // 0..=7
+    selected: bool,
+}
+
+export struct AutoSelectBtnRow {
+    left: AutoSelectBtnItem,
+    has-right: bool,
+    right: AutoSelectBtnItem,
+}
+
+export struct AutoSelectRowItem {
+    id: string,
+    name: string,
+    icon-idx: int,
+    enabled: bool,
+    mode-idx: int,      // 0 = Exclude list, 1 = Include list
+    keywords: string,
+    summary: string,    // "Exclude · All" | "Include · 5 picked" | "Disabled"
+    member-count: int,
+    key-count: int,
+}
+
+export struct PoolServerItem {
+    key: string,
+    name: string,
+    subtitle: string,
+    flag: image,
+    listed: bool,            // present in group.keys
+    keyword-matched: bool,   // matched by group.keywords
+    effective-included: bool,
+}
+
+export struct SubGroup {
+    id: string,
+    title: string,
+    meta-line: string,
+    quota: string,
+    quota-ratio: float,
+    quota-unlimited: bool,
+    expire: string,
+    has-remote: bool,
+    refreshing: bool,
+    probing: bool,
+    collapsed: bool,
+    pinned: bool,
+    speed-testing: bool,
+    activity-progress: float, // < 0 = indeterminate, 0..1 = determinate
+    auto-rows: [AutoSelectBtnRow],
+    notices: [NoticeItem],
+    nodes: [NodeItem],
+}
+
+export struct ExclusionNodeItem {
+    key: string,
+    name: string,
+    subtitle: string,
+    flag: image,
+    excluded: bool,
+}
+
+export struct LogItem {
+    source: string,
+    text: string,
+}
+
+export struct RuleItem {
+    id: string,
+    priority: int,
+    name: string,
+    action: string,       // "PROXY" | "DIRECT" | "BLOCK"
+    summary: string,
+    entry-count: int,
+    enabled: bool,
+    selected: bool,
+}
+
+export struct RuleEntryItem {
+    kind: string,         // "process" | "path" | "suffix" | "domain" | "ip/cidr" | "ruleset" | "keyword" | "geoip" | "geosite"
+    value: string,
+    icon: image,
+    has-icon: bool,
+    is-path: bool,
+}
+
+export struct RuleSuggestionItem {
+    kind: string,
+    value: string,
+    subtitle: string,
+    icon: image,
+    has-icon: bool,
+    is-path: bool,
+}
+
+export struct ProcessItem {
+    name: string,
+    path: string,
+}
+
+export struct AssetItem {
+    tag: string,
+    title: string,
+    format: string,       // "SRS" | "DAT"
+    status: string,       // "Not downloaded" | "Installed · 142 KB"
+    source-label: string, // "Default" | "Custom GitHub URL"
+    installed: bool,
+    downloading: bool,
+}
+
+export struct ConnectionItem {
+    id: string,
+    process: string,
+    destination: string,
+    network: string,
+    rule: string,
+    outbound: string,
+    traffic: string,
+}
+
+export struct TrafficBar {
+    down-ratio: float,    // 0.0 .. 1.0
+    up-ratio: float,      // 0.0 .. 1.0
+}
+
+export struct SubEditItem {
+    id: string,
+    title: string,
+    source-label: string,
+    meta: string,
+    node-count: int,
+    has-remote: bool,
+    custom-name: string,
+    custom-ua: string,
+    send-hwid: bool,
+    interval-idx: int,     // 0 = Off, 1 = 1h, 2 = 3h, 3 = 6h, 4 = 12h, 5 = 24h
+    timeout-secs: string,
+    sort-idx: int,         // 0 = Default, 1 = Name, 2 = Ping, 3 = Speed
+    auto-update-on-start: bool,
+    auto-ping-on-start: bool,
+    url: string,
+    pinned: bool,
+    ping-type-idx: int,    // 0 = Default, 1 = Proxy GET, 2 = Proxy HEAD, 3 = TCP, 4 = ICMP
+    ping-mode-idx: int,    // 0 = Default, 1 = keepalive, 2 = double
+    ping-url: string,
+    ping-concurrency: string,
+    speed-provider-idx: int, // 0 = Default, 1 = Cloudflare 5MB, 2 = Cloudflare 10MB, 3 = CacheFly 10MB, 4 = Ookla
+    speed-with-ping-idx: int, // 0 = Default, 1 = On, 2 = Off
+    auto-select-enabled: bool,
+    ping-excluded-count: int,
+    speed-excluded-count: int,
+    archived-count: int,
+}
+
+export struct RoutingProfileRow {
+    id: string,
+    name: string,
+    status: string,
+    is-active: bool,
+}
+
+export struct RoutingPresetItem {
+    id: string,
+    title: string,
+    description: string,
+    source: string,
+    downloading: bool,
+    installed: bool,
+}
+
+export struct NodeEditForm {
+    id: string,
+    sub-id: string,
+    is-new: bool,
+    name: string,
+    server: string,
+    port: string,
+    protocol-idx: int,
+    secret: string,
+    extra-secret: string,
+    flow: string,
+    cipher: string,
+    transport-idx: int,
+    path: string,
+    host: string,
+    xhttp-mode-idx: int,
+    security-idx: int,
+    sni: string,
+    fp: string,
+    pbk: string,
+    sid: string,
+    spx: string,
+    alpn: string,
+    insecure: bool,
+    wg-local-addr: string,
+    wg-mtu: string,
+}
+
+export global SelectOverlay {
+    in-out property <bool> open: false;
+    in-out property <int> request-id: 0;
+    in-out property <int> active-id: 0;
+    in-out property <int> picked-id: 0;
+    in-out property <int> picked-index: -1;
+    in-out property <int> picked-seq: 0;
+    in-out property <[string]> options;
+    in-out property <int> current-index: 0;
+    in-out property <length> anchor-x: 0px;
+    in-out property <length> anchor-y: 0px;
+    in-out property <length> anchor-width: 176px;
+    in-out property <length> anchor-height: 28px;
+}
+
+export global EntryTypeOverlay {
+    in-out property <bool> open: false;
+    in-out property <string> current-kind: "suffix";
+    in-out property <string> picked-kind: "";
+    in-out property <int> picked-seq: 0;
+    in-out property <length> anchor-x: 0px;
+    in-out property <length> anchor-y: 0px;
+    in-out property <length> anchor-height: 28px;
+}
+
+export global AppData {
+    // Procedural Textures (rendered 1:1 at physical display pixels in RAM)
+    in property <image> halftone-bg;
+    in property <length> halftone-logical-w: 600px;
+    in property <length> halftone-logical-h: 640px;
+    in property <image> dial-ticks;
+
+    // Connection & Hero Panel
+    in property <string> connection-state: "Disconnected";
+    in property <string> session-timer: "00:00:00";
+    in property <bool> is-connected: false;
+    in property <bool> is-busy: false;
+    in property <bool> is-connecting: false;
+    in property <bool> is-cancelling: false;
+    in property <bool> is-probing: false;
+    in property <string> probe-status-text: "";
+    in property <float> probe-progress: -1.0;
+    in property <bool> is-scanning-qr: false;
+    in property <string> active-engine: "Idle";
+    in property <string> active-node-name: "No server selected";
+    in property <string> active-node-code: "";
+    in property <image> active-node-flag;
+    in property <int> active-auto-icon: -1; // -1 = regular server flag, 0..=7 = custom auto-select icon
+    in property <string> active-node-badge: "Import a subscription or URI";
+    in property <string> active-node-speed: "";
+    in property <string> active-node-server: "";
+    in-out property <int> proxy-mode: 0;   // 0 = Rule, 1 = Global, 2 = Direct
+    in-out property <int> core-mode: 0;    // 0 = Auto, 1 = sing-box, 2 = Xray
+    in-out property <int> inbound-mode: 0; // 0 = System Proxy, 1 = TUN (Service), 2 = Mixed (Port)
+    in property <int> tun-dns-mode: 0; // 0 = RealIP (default), 1 = FakeIP (RAM)
+    in property <bool> service-running: false;
+    in property <string> service-status-text: "Service: Checking...";
+    in property <string> up-speed: "0 B/s";
+    in property <string> down-speed: "0 B/s";
+    in property <string> total-up: "0 B";
+    in property <string> total-down: "0 B";
+
+    // Subscription Card
+    in property <string> sub-title: "";
+    in property <string> sub-meta-line: "";
+    in property <string> sub-quota: "";
+    in property <float> sub-quota-ratio: 0.0;
+    in property <string> sub-expire: "";
+    in property <string> sub-announce: "";
+    in property <[string]> sub-info-notices;
+    in property <bool> has-remote-sub: false;
+
+    in property <string> error-banner: "";
+    in property <string> cores-version: "sing-box 1.14.10 · Xray 26.12.22";
+
+    // Global & Per-Subscription Custom Auto-Select
+    in property <bool> global-auto-enabled: false;
+    in property <[AutoSelectBtnRow]> global-auto-rows;
+    in property <[AutoSelectRowItem]> global-auto-groups;
+    in property <[AutoSelectRowItem]> active-edit-sub-auto-groups;
+    in property <AutoSelectRowItem> auto-editor-group;
+    in property <int> auto-editor-active-count: 0;
+    in property <[PoolServerItem]> auto-editor-items;
+    in property <[ExclusionNodeItem]> sub-excl-items;
+
+    // Lists
+    in property <[NodeItem]> nodes;
+    in property <[SubGroup]> sub-groups;
+    in property <[LogItem]> logs;
+    in property <[ConnectionItem]> connections;
+
+    // Routing & Profiles
+    in property <[RoutingProfileRow]> routing-profile-list;
+    in property <[RoutingPresetItem]> routing-presets;
+    in property <int> routing-profile-count: 1;
+    in property <string> active-routing-id: "";
+    in property <string> active-routing-name: "Default";
+    in property <bool> active-routing-is-current: true;
+    in property <string> active-routing-geo-summary: "Default GitHub sources";
+    in property <string> active-routing-geosite-srs: "";
+    in property <string> active-routing-geoip-srs: "";
+    in property <string> active-routing-geosite-dat: "";
+    in property <string> active-routing-geoip-dat: "";
+    in property <string> routing-saved-notice: "";
+    in property <int> installed-assets-count: 0;
+    in property <bool> preset-bypass-lan: true;
+    in property <bool> preset-bypass-ru: false;
+    in property <bool> preset-adblock: false;
+    in property <bool> final-direct: false;
+    in property <[RuleItem]> rules;
+    in property <string> selected-rule-id: "";
+    in property <string> selected-rule-name: "";
+    in property <int> selected-rule-action: 0; // 0 = Proxy, 1 = Direct, 2 = Block
+    in property <[RuleEntryItem]> selected-rule-entries;
+    in property <string> rule-input-detected-kind: "";
+    in property <[RuleSuggestionItem]> rule-suggestions;
+    in property <[ProcessItem]> running-processes;
+    in property <[AssetItem]> rule-assets;
+
+    // Logs & Diagnostics
+    in property <string> logs-full-text: "";
+    in property <int> logs-source-filter: 0; // 0 = All, 1 = APP, 2 = SB, 3 = XR
+    in property <string> diag-status: "";
+
+    // Raw JSON Inspector
+    in property <string> raw-engine-summary: "Select a server to preview compiled config";
+    in property <string> raw-singbox-json: "";
+    in property <string> raw-xray-json: "";
+    in property <bool> raw-has-singbox: false;
+    in property <bool> raw-has-xray: false;
+    in property <string> raw-validation-msg: "";
+    in property <bool> raw-validation-ok: false;
+    in property <string> raw-copy-status: "";
+
+    // Settings
+    in property <bool> settings-high-refresh-rate: true;
+    in property <int> display-refresh-hz: 60;
+    in property <string> settings-mixed-port: "2080";
+    in property <bool> settings-minimize-to-tray: true;
+    in property <string> settings-custom-ua: "";
+    in property <bool> settings-send-hwid: false;
+    in property <int> settings-sort-order: 0;            // 0 = Default, 1 = Name, 2 = Ping, 3 = Speed (stub)
+    in property <bool> settings-sub-auto-update: false;
+    in property <bool> settings-sub-auto-ping: false;
+    in property <int> settings-sub-interval-idx: 0;      // 0 = Off, 1 = 1h, 2 = 3h, 3 = 6h, 4 = 12h, 5 = 24h
+    in property <string> settings-sub-timeout: "20";
+    in property <int> settings-ping-type-idx: 0;       // 0 = Proxy GET, 1 = Proxy HEAD, 2 = TCP, 3 = ICMP
+    in property <int> settings-ping-mode-idx: 0;       // 0 = keepalive, 1 = double
+    in property <string> settings-ping-url: "https://www.gstatic.com/generate_204";
+    in property <string> settings-ping-concurrency: "10";
+    in property <int> settings-speed-provider-idx: 0;  // 0 = CF 5MB, 1 = CF 10MB, 2 = CacheFly 10MB, 3 = Ookla
+    in property <bool> settings-speed-with-ping: true;
+    in property <string> settings-saved-notice: "";
+    in property <[SubEditItem]> settings-subs;
+    in property <string> sub-notice: "";
+
+    // QR Export Preview Modal
+    in property <bool> qr-modal-open: false;
+    in property <string> qr-modal-title: "";
+    in property <string> qr-modal-sub-id: "";
+    in property <image> qr-modal-image;
+
+    // Pending jump from Servers burger menu straight into Subscriptions / <Title>
+    in-out property <string> pending-edit-sub-id: "";
+    in-out property <SubEditItem> active-edit-sub;
+
+    // Fragmentation & Noise
+    in property <bool> settings-frag-enabled: false;
+    in property <int> settings-frag-packets-idx: 0;
+    in property <string> settings-frag-length: "50-100";
+    in property <string> settings-frag-interval: "10-20";
+    in property <string> settings-frag-max-split: "100-200";
+    in property <bool> settings-noise-enabled: false;
+    in property <int> settings-noise-type-idx: 0;
+    in property <string> settings-noise-packet: "10-20";
+    in property <string> settings-noise-delay: "10-16";
+    in property <int> settings-noise-apply-idx: 0;
+
+    // Network Cleanup
+    in property <[string]> cleanup-findings;
+    in property <[string]> cleanup-external-notes;
+    in property <string> cleanup-status: "";
+    in property <bool> cleanup-busy: false;
+
+    // Lifecycle, DNS, Kill Switch, Backup, Updates, IP check & Auto-Select transparency
+    in property <bool> settings-autostart: false;
+    in property <bool> settings-start-minimized: false;
+    in property <bool> settings-auto-connect: false;
+    in property <bool> settings-deep-links: false;
+    in property <bool> settings-kill-switch: false;
+    in property <bool> settings-global-hotkey: false;
+    in property <string> settings-dns-remote: "1.1.1.1";
+    in property <string> settings-dns-direct: "1.1.1.1";
+    in property <int> settings-dns-strategy-idx: 0;
+    in property <string> auto-now-label: "";
+    in property <string> backup-status: "";
+    in property <string> update-status: "";
+    in property <string> update-available-url: "";
+    in-out property <bool> node-editor-open: false;
+    in-out property <NodeEditForm> node-editor-form;
+    in-out property <bool> sub-editor-open: false;
+    in-out property <string> sub-editor-id: "";
+    in-out property <string> sub-editor-title: "";
+    in-out property <string> sub-editor-url: "";
+    in-out property <string> sub-editor-content: "";
+    in-out property <string> sub-editor-error: "";
+}
+
+export global Logic {
+    // Dashboard & Servers
+    callback toggle-connect();
+    callback cancel-connect();
+    callback select-node(string);
+    callback set-nodes-filter(string);
+    callback set-proxy-mode(int);
+    callback set-core-mode(int);
+    callback set-inbound-mode(int);
+    callback set-tun-dns-mode(int);
+    callback install-service();
+    callback uninstall-service();
+    callback refresh-service-status();
+    callback import-input(string);
+    callback paste-import();
+    callback refresh-subscription();
+    callback refresh-sub-by-id(string);
+    callback toggle-sub-collapsed(string);
+    callback probe-tcp-all();
+    callback probe-url-all();
+    callback cancel-probe();
+    callback clear-logs();
+    callback set-logs-source-filter(int);
+    callback copy-all-logs();
+    callback copy-connection-text(string);
+    callback save-diagnostics();
+    callback dismiss-error();
+    callback theme-changed(bool);
+    callback accent-changed(int);
+    callback set-high-refresh-rate(bool);
+    callback hero-size-changed(float, float);
+
+    // Active Connections
+    callback set-connections-filter(string);
+    callback close-connection(string);
+    callback close-all-connections();
+
+    // Routing & Profiles & Processes & Assets
+    callback open-routing-profile(string);
+    callback activate-routing-profile(string);
+    callback create-routing-profile();
+    callback install-routing-preset(string);
+    callback reset-routing-profile-geo(string);
+    callback save-routing-profile(string, string, string, string, string, string);
+    callback delete-routing-profile(string);
+    callback toggle-preset(string);
+    callback toggle-final-action();
+    callback create-empty-rule(int);
+    callback select-rule(string);
+    callback rename-rule(string, string);
+    callback set-rule-action(string, int);
+    callback set-rules-filter(string);
+    callback update-rule-entry-draft(string, string);
+    callback add-rule-entries(string, string, string);
+    callback add-quick-rule-entry(string, string, string);
+    callback remove-rule-entry(string, string, string);
+    callback add-rule(string, int, int, string);
+    callback toggle-rule(string);
+    callback move-rule(string, int);
+    callback delete-rule(string);
+    callback refresh-processes(string);
+    callback download-asset(string);
+
+    // Raw JSON Inspector
+    callback refresh-raw-preview();
+    callback validate-raw-preview();
+    callback copy-raw-json(int);
+
+    // Settings
+    callback save-mixed-port(string);
+    callback set-minimize-to-tray(bool);
+    callback save-subscription-ua(string);
+    callback set-send-hwid(bool);
+    callback set-server-sort-order(int);
+    callback set-sub-auto-update(bool);
+    callback set-sub-auto-ping(bool);
+    callback set-sub-interval(int);
+    callback save-sub-timeout(string);
+    callback rename-subscription(string, string);
+    callback save-sub-settings(string, string, string, bool, int, string, int, bool, bool, int, int, string, string, int, int);
+    callback save-ping-defaults(int, int, string, string, int, bool);
+    callback toggle-sub-pinned(string);
+    callback speed-test-sub-by-id(string);
+    callback delete-subscription(string);
+    callback import-qr-file();
+    callback import-qr-screen();
+    callback copy-subscription-url(string);
+    callback export-subscription-qr(string);
+    callback close-qr-modal();
+    callback probe-sub-by-id(string);
+    callback probe-node-by-id(string);
+    callback archive-node(string, string);
+    callback copy-node-address(string);
+    callback open-subscription-settings(string);
+    callback scan-network-traces();
+    callback clean-network-traces();
+    callback set-fragment-enabled(bool);
+    callback set-fragment-packets(int);
+    callback save-fragment-params(string, string, string);
+    callback set-noise-enabled(bool);
+    callback set-noise-type(int);
+    callback set-noise-apply(int);
+    callback save-noise-params(string, string);
+    // Custom Auto-Select groups & Ping/Speed exclusions
+    callback set-global-auto-enabled(bool);
+    callback set-sub-auto-enabled(string, bool);
+    callback add-auto-group(string);                      // "" = Global, otherwise subscription UUID
+    callback delete-auto-group(string, string);           // (scope_id, group_id)
+    callback save-auto-group(string, string, string, int, bool, int, string);
+    callback load-auto-group-editor(string, string, string); // (scope_id, group_id, filter)
+    callback toggle-auto-group-key(string, string, string);  // (scope_id, group_id, key)
+    callback set-all-auto-group-keys(string, string, bool, string); // (scope_id, group_id, list_all, filter)
+    callback load-sub-exclusions(string, int, string);    // scope: 0 = Ping, 1 = Speed, 2 = Archive
+    callback toggle-sub-exclusion(string, int, string);
+    callback set-all-sub-exclusions(string, int, bool, string);
+    // Lifecycle, DNS, Kill Switch, IP check, Auto-Select retest, Node Editor, Backup, Updates
+    callback set-autostart(bool);
+    callback set-start-minimized(bool);
+    callback set-auto-connect(bool);
+    callback set-deep-links(bool);
+    callback set-kill-switch(bool);
+    callback set-global-hotkey(bool);
+    callback save-dns-config(string, string, int);
+    callback retest-auto-group();
+    callback open-node-editor(string, string);
+    callback save-node-editor(NodeEditForm);
+    callback duplicate-node(string, string);
+    callback close-node-editor();
+    callback open-sub-editor(string);
+    callback save-sub-editor(string, string, string);
+    callback close-sub-editor();
+    callback export-backup();
+    callback import-backup();
+    callback export-settings-only();
+    callback import-settings-only();
+    callback reset-settings-keep-data();
+    callback factory-reset-all();
+    callback check-updates();
+    callback open-update-url();
+}

@@ -1,0 +1,68 @@
+name: "Bug Report / Сообщить об ошибке"
+description: "Report a bug or unexpected behavior in Twine / Сообщить о баге или некорректной работе Twine"
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Please check existing issues first. **Never paste real subscription URLs, server IPs, UUIDs, or private keys!**
+        Пожалуйста, сначала проверьте существующие issues. **Никогда не вставляйте реальные ссылки подписок, IP серверов, UUID или приватные ключи!**
+
+  - type: input
+    id: version
+    attributes:
+      label: "Twine Version / Версия Twine"
+      description: "e.g. v0.1.0 (Installer or Portable)"
+      placeholder: "v0.1.0 (Setup / Portable)"
+    validations:
+      required: true
+
+  - type: input
+    id: os
+    attributes:
+      label: "Windows Version / Версия Windows"
+      description: "Run `winver` to check your build / Выполните `winver` для просмотра сборки"
+      placeholder: "Windows 11 24H2 x64"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: mode
+    attributes:
+      label: "Mode & Core / Режим входа и ядро"
+      options:
+        - "TUN + Auto"
+        - "Proxy + Auto"
+        - "Mixed (Proxy + TUN) + Auto"
+        - "sing-box only"
+        - "Xray only"
+        - "UI / Installer / Other"
+    validations:
+      required: true
+
+  - type: textarea
+    id: description
+    attributes:
+      label: "What happened? / Что произошло?"
+      description: "Clear description of the bug / Чёткое описание проблемы"
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: "Steps to Reproduce / Шаги для воспроизведения"
+      placeholder: |
+        1. Open Twine...
+        2. Switch to ...
+        3. Click ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: "Sanitized Logs / Очищенные логи (опционально)"
+      description: "Paste only redacted logs (no secrets or subscription URLs) / Вставляйте только очищенные логи без секретов"
+      render: text

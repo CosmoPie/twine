@@ -1,0 +1,1627 @@
+import { ListView, ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { AppData, Logic, EntryTypeOverlay } from "../globals.slint";
+import {
+    TwinePageHeader, TwineSectionTitle, TwineSection, TwineDivider,
+    TwineButton, TwineSegButton, TwineTextField,
+    TwineActionRow, TwineToggleRow, TwineSelectRow, TwineNavRow,
+    TwineAnimatedPage, TwineSegTrack,
+} from "../components.slint";
+
+component ProfileFieldRow inherits Rectangle {
+    in property <string> label;
+    in property <string> description: "";
+    in property <string> placeholder: "";
+    in property <bool> mono: false;
+    in property <bool> show-divider: true;
+    in-out property <string> text;
+
+    min-height: root.description != "" ? 46px : 40px;
+    background: transparent;
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        padding-top: 5px;
+        padding-bottom: 5px;
+        spacing: 12px;
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+            width: 156px;
+            horizontal-stretch: 0;
+
+            Text {
+                text: root.label;
+                font-size: 12.5px;
+                color: Theme.text-primary;
+                overflow: elide;
+            }
+
+            if root.description != "" : Text {
+                text: root.description;
+                font-size: 10.5px;
+                color: Theme.text-muted;
+                overflow: elide;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 1;
+
+            TwineTextField {
+                mono: root.mono;
+                show-clear-button: false;
+                placeholder: root.placeholder;
+                text <=> root.text;
+            }
+        }
+    }
+
+    if root.show-divider : Rectangle {
+        x: 0px;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.border-subtle;
+    }
+}
+
+component EntryBadge inherits Rectangle {
+    in property <string> kind;
+
+    height: 20px;
+    border-radius: 4px;
+    background: (root.kind == "process" || root.kind == "path")
+        ? Theme.accent-soft
+        : ((root.kind == "ip/cidr" || root.kind == "ruleset" || root.kind == "geoip" || root.kind == "geosite")
+            ? Theme.warning-soft
+            : Theme.ctrl-active-bg);
+
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+
+        Text {
+            text: root.kind;
+            font-size: 10.5px;
+            font-family: "Consolas";
+            font-weight: 600;
+            color: (root.kind == "process" || root.kind == "path")
+                ? Theme.accent
+                : ((root.kind == "ip/cidr" || root.kind == "ruleset" || root.kind == "geoip" || root.kind == "geosite")
+                    ? Theme.warning
+                    : Theme.ctrl-active-fg);
+            vertical-alignment: center;
+        }
+    }
+}
+
+component EntryTypeSelect inherits Rectangle {
+    in property <string> current-kind: "suffix";
+    callback selected(string);
+
+    private property <int> watch-seq: EntryTypeOverlay.picked-seq;
+    changed watch-seq => {
+        if (EntryTypeOverlay.picked-kind != "") {
+            root.selected(EntryTypeOverlay.picked-kind);
+        }
+    }
+
+    width: 114px;
+    height: 28px;
+    border-radius: 5px;
+    background: t-touch.has-hover ? Theme.bg-card-hover : Theme.bg-input;
+    border-width: 1px;
+    border-color: EntryTypeOverlay.open
+        ? Theme.accent
+        : (t-touch.has-hover ? Theme.border-strong : Theme.border-subtle);
+
+    animate background { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    animate border-color { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 6px;
+
+        Text {
+            text: root.current-kind;
+            font-size: 12px;
+            font-family: "Consolas";
+            font-weight: 600;
+            color: Theme.text-primary;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Image {
+            source: @image-url("../icons/chevron-down.svg");
+            width: 12px;
+            height: 12px;
+            y: (parent.height - self.height) / 2;
+            colorize: EntryTypeOverlay.open ? Theme.accent : Theme.text-muted;
+            transform-rotation: EntryTypeOverlay.open ? 180deg : 0deg;
+
+            animate transform-rotation { duration: 180ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+            animate colorize { duration: 140ms; easing: ease-out; }
+        }
+    }
+
+    t-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => {
+            if (EntryTypeOverlay.open) {
+                EntryTypeOverlay.open = false;
+            } else {
+                EntryTypeOverlay.current-kind = root.current-kind;
+                EntryTypeOverlay.anchor-x = root.absolute-position.x;
+                EntryTypeOverlay.anchor-y = root.absolute-position.y;
+                EntryTypeOverlay.anchor-height = root.height;
+                EntryTypeOverlay.open = true;
+            }
+        }
+    }
+}
+
+component ActionPill inherits Rectangle {
+    in property <string> action; // "PROXY" | "DIRECT" | "BLOCK"
+
+    height: 22px;
+    border-radius: 5px;
+    background: root.action == "BLOCK"
+        ? Theme.danger-soft
+        : (root.action == "DIRECT" ? Theme.success-soft : Theme.accent-soft);
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+
+        Text {
+            text: root.action == "BLOCK"
+                ? "Block"
+                : (root.action == "DIRECT" ? "Direct" : "Proxy");
+            font-size: 10.5px;
+            font-weight: 600;
+            color: root.action == "BLOCK"
+                ? Theme.danger
+                : (root.action == "DIRECT" ? Theme.success : Theme.accent);
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+component QuickPickItem inherits Rectangle {
+    in property <string> kind;
+    in property <string> value;
+    in property <string> subtitle: "";
+    in property <image> icon;
+    in property <bool> has-icon: false;
+    in property <bool> is-path: false;
+    callback clicked();
+
+    height: 36px;
+    border-radius: 5px;
+    background: qp-touch.has-hover ? Theme.bg-card-hover : transparent;
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 8px;
+
+        if root.is-path : Image {
+            source: @image-url("../icons/folder.svg");
+            width: 15px;
+            height: 15px;
+            y: (parent.height - self.height) / 2;
+            colorize: Theme.accent;
+        }
+
+        if !root.is-path && root.has-icon : Image {
+            source: root.icon;
+            width: 16px;
+            height: 16px;
+            y: (parent.height - self.height) / 2;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            EntryBadge { kind: root.kind; }
+        }
+
+        Text {
+            text: root.value;
+            font-size: 12px;
+            font-family: "Consolas";
+            color: Theme.text-primary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            text: root.subtitle;
+            font-size: 11px;
+            color: Theme.text-muted;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        Text {
+            text: "+";
+            font-size: 14px;
+            font-weight: 600;
+            color: qp-touch.has-hover ? Theme.accent : Theme.text-muted;
+            vertical-alignment: center;
+        }
+    }
+
+    qp-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component BreadcrumbHeader inherits HorizontalLayout {
+    in property <string> parent-title: "Routing";
+    in property <string> current-title;
+    in property <string> sub-title: "";
+    callback parent-clicked();
+    callback current-clicked();
+
+    spacing: 10px;
+    padding-right: 12px;
+
+    HorizontalLayout {
+        alignment: start;
+        spacing: 7px;
+        horizontal-stretch: 1;
+
+        Text {
+            text: root.parent-title;
+            font-size: 19px;
+            font-weight: 600;
+            color: p-touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+            vertical-alignment: center;
+
+            p-touch := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.parent-clicked(); }
+            }
+        }
+
+        Text {
+            text: "/";
+            font-size: 16px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+
+        Text {
+            text: root.current-title;
+            font-size: 19px;
+            font-weight: 600;
+            color: root.sub-title == ""
+                ? Theme.accent
+                : (c-touch.has-hover ? Theme.text-primary : Theme.text-secondary);
+            vertical-alignment: center;
+            overflow: elide;
+
+            c-touch := TouchArea {
+                enabled: root.sub-title != "";
+                mouse-cursor: root.sub-title != "" ? pointer : default;
+                clicked => { root.current-clicked(); }
+            }
+        }
+
+        if root.sub-title != "" : Text {
+            text: "/";
+            font-size: 16px;
+            color: Theme.text-muted;
+            vertical-alignment: center;
+        }
+
+        if root.sub-title != "" : Text {
+            text: root.sub-title;
+            font-size: 19px;
+            font-weight: 600;
+            color: Theme.accent;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    VerticalLayout {
+        alignment: center;
+        horizontal-stretch: 0;
+
+        HorizontalLayout {
+            spacing: 6px;
+            @children
+        }
+    }
+}
+
+export component RoutingView inherits Rectangle {
+    callback open-connections();
+    clip: true;
+
+    // 0 = Main (minimal profile list), 1 = Profile detail, 2 = Rules, 3 = Geo databases, 4 = Presets catalog
+    in-out property <int> sub-page: 0;
+    private property <int> prev-page: 0;
+    private property <int> page-dir: 1;
+
+    pure function page-depth(p: int) -> int {
+        if (p == 0) { return 0; }
+        if (p == 1 || p == 4) { return 1; }
+        return 2;
+    }
+
+    changed sub-page => {
+        root.page-dir = root.page-depth(root.sub-page) >= root.page-depth(root.prev-page) ? 1 : -1;
+        root.prev-page = root.sub-page;
+    }
+
+    // Rules master-detail editor state
+    private property <string> rules-filter: "";
+    private property <string> draft-rule-name: AppData.selected-rule-name;
+    private property <string> selected-entry-kind: "suffix";
+    private property <string> entry-draft: "";
+    private property <bool> show-suggestions: false;
+
+    private property <string> sync-rule-id: AppData.selected-rule-id;
+    private property <string> sync-rule-name: AppData.selected-rule-name;
+
+    changed sync-rule-id => {
+        root.draft-rule-name = AppData.selected-rule-name;
+    }
+    changed sync-rule-name => {
+        root.draft-rule-name = AppData.selected-rule-name;
+    }
+
+    // Profile edit drafts kept in sync when switching or resetting profiles
+    private property <string> draft-profile-name: AppData.active-routing-name;
+    private property <string> draft-geosite-srs: AppData.active-routing-geosite-srs;
+    private property <string> draft-geoip-srs: AppData.active-routing-geoip-srs;
+    private property <string> draft-geosite-dat: AppData.active-routing-geosite-dat;
+    private property <string> draft-geoip-dat: AppData.active-routing-geoip-dat;
+
+    private property <string> sync-id: AppData.active-routing-id;
+    private property <string> sync-gs-srs: AppData.active-routing-geosite-srs;
+    private property <string> sync-gi-srs: AppData.active-routing-geoip-srs;
+    private property <string> sync-gs-dat: AppData.active-routing-geosite-dat;
+    private property <string> sync-gi-dat: AppData.active-routing-geoip-dat;
+
+    changed sync-id => {
+        root.draft-profile-name = AppData.active-routing-name;
+        root.draft-geosite-srs = AppData.active-routing-geosite-srs;
+        root.draft-geoip-srs = AppData.active-routing-geoip-srs;
+        root.draft-geosite-dat = AppData.active-routing-geosite-dat;
+        root.draft-geoip-dat = AppData.active-routing-geoip-dat;
+    }
+    changed sync-gs-srs => { root.draft-geosite-srs = AppData.active-routing-geosite-srs; }
+    changed sync-gi-srs => { root.draft-geoip-srs = AppData.active-routing-geoip-srs; }
+    changed sync-gs-dat => { root.draft-geosite-dat = AppData.active-routing-geosite-dat; }
+    changed sync-gi-dat => { root.draft-geoip-dat = AppData.active-routing-geoip-dat; }
+
+    // =========================================================================
+    // SUB-PAGE 0: MINIMAL MAIN ROUTING PAGE (Mode + Profile list)
+    // =========================================================================
+    TwineAnimatedPage {
+        active: root.sub-page == 0;
+        enter-x: root.page-dir * 20px;
+        width: parent.width;
+        height: parent.height;
+
+    VerticalLayout {
+        padding-left: 20px;
+        padding-right: 10px;
+        padding-top: 16px;
+        padding-bottom: 12px;
+        spacing: 14px;
+        width: parent.width;
+        height: parent.height;
+
+        TwinePageHeader {
+            title: "Routing";
+
+            if AppData.routing-saved-notice != "" : Text {
+                text: AppData.routing-saved-notice;
+                font-size: 12px;
+                font-weight: 500;
+                color: Theme.accent;
+                vertical-alignment: center;
+            }
+
+            TwineButton {
+                min-width: 82px;
+                label: "Presets";
+                clicked => { root.sub-page = 4; }
+            }
+
+            TwineButton {
+                min-width: 84px;
+                label: "+ New";
+                primary: true;
+                clicked => {
+                    Logic.create-routing-profile();
+                    root.sub-page = 1;
+                }
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+
+            VerticalLayout {
+                padding-top: 2px;
+                padding-right: 12px;
+                padding-bottom: 10px;
+                spacing: 6px;
+                alignment: start;
+
+                TwineSectionTitle { title: "Mode"; }
+
+                TwineSection {
+                    TwineSelectRow {
+                        label: "Traffic mode";
+                        options: ["Rule", "Global", "Direct"];
+                        current-index: AppData.proxy-mode;
+                        control-width: 176px;
+                        show-divider: false;
+                        selected(i) => { Logic.set-proxy-mode(i); }
+                    }
+                }
+
+                HorizontalLayout {
+                    padding-left: 2px;
+                    padding-right: 2px;
+                    padding-top: 2px;
+
+                    Text {
+                        text: AppData.proxy-mode == 0
+                            ? "Follows the active routing profile rules below."
+                            : (AppData.proxy-mode == 1
+                                ? "Routes all external traffic through VPN (ignores profile rules)."
+                                : "Bypasses VPN for all traffic without disconnecting.");
+                        font-size: 11.5px;
+                        color: Theme.text-muted;
+                        wrap: word-wrap;
+                    }
+                }
+
+                Rectangle { height: 6px; }
+
+                TwineSectionTitle { title: "Profiles"; }
+
+                TwineSection {
+                    for prof[idx] in AppData.routing-profile-list : TwineNavRow {
+                        label: prof.name;
+                        status: prof.status;
+                        show-divider: idx + 1 < AppData.routing-profile-list.length;
+                        clicked => {
+                            Logic.open-routing-profile(prof.id);
+                            root.sub-page = 1;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+
+    // =========================================================================
+    // SUB-PAGE 1: PROFILE DETAIL (all presets, rules, GitHub geo inside profile)
+    // =========================================================================
+    TwineAnimatedPage {
+        active: root.sub-page == 1;
+        enter-x: root.page-dir * 20px;
+        width: parent.width;
+        height: parent.height;
+
+    VerticalLayout {
+        padding-left: 20px;
+        padding-right: 10px;
+        padding-top: 16px;
+        padding-bottom: 12px;
+        spacing: 14px;
+        width: parent.width;
+        height: parent.height;
+
+        BreadcrumbHeader {
+            current-title: AppData.active-routing-name;
+            parent-clicked => { root.sub-page = 0; }
+
+            if AppData.active-routing-is-current : Rectangle {
+                height: 28px;
+                border-radius: 5px;
+                background: Theme.accent-soft;
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    Text {
+                        text: "Active";
+                        font-size: 11.5px;
+                        font-weight: 600;
+                        color: Theme.accent;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            if !AppData.active-routing-is-current : TwineButton {
+                label: "Set active";
+                primary: true;
+                clicked => { Logic.activate-routing-profile(AppData.active-routing-id); }
+            }
+
+            TwineButton {
+                label: "Back";
+                clicked => { root.sub-page = 0; }
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+
+            VerticalLayout {
+                padding-top: 2px;
+                padding-right: 12px;
+                padding-bottom: 10px;
+                spacing: 6px;
+                alignment: start;
+
+                if AppData.routing-saved-notice != "" : HorizontalLayout {
+                    padding-left: 2px;
+                    Text {
+                        text: AppData.routing-saved-notice;
+                        font-size: 11.5px;
+                        color: Theme.accent;
+                    }
+                }
+
+                // Profile identity & fallback
+                TwineSectionTitle { title: "Profile"; }
+
+                TwineSection {
+                    TwineActionRow {
+                        label: "Profile name";
+
+                        TwineTextField {
+                            width: 176px;
+                            show-clear-button: false;
+                            placeholder: "e.g. Default, RU Split";
+                            text <=> root.draft-profile-name;
+                        }
+                    }
+
+                    TwineSelectRow {
+                        label: "Default action";
+                        options: ["Proxy", "Direct"];
+                        current-index: AppData.final-direct ? 1 : 0;
+                        control-width: 176px;
+                        show-divider: false;
+                        selected(i) => {
+                            if ((i == 1) != AppData.final-direct) {
+                                Logic.toggle-final-action();
+                            }
+                        }
+                    }
+                }
+
+                Rectangle { height: 2px; }
+
+                // Rules & Databases for this profile (placed above Presets)
+                TwineSectionTitle { title: "Rules & Databases"; }
+
+                TwineSection {
+                    TwineNavRow {
+                        label: "Routing rules";
+                        status: "\{AppData.rules.length}";
+                        clicked => { root.sub-page = 2; }
+                    }
+
+                    TwineNavRow {
+                        label: "Geo databases (.srs / .dat)";
+                        status: "\{AppData.installed-assets-count} installed";
+                        show-divider: false;
+                        clicked => { root.sub-page = 3; }
+                    }
+                }
+
+                Rectangle { height: 2px; }
+
+                // Per-profile presets
+                TwineSectionTitle { title: "Presets"; }
+
+                TwineSection {
+                    TwineToggleRow {
+                        label: "Bypass LAN";
+                        checked: AppData.preset-bypass-lan;
+                        toggled(_) => { Logic.toggle-preset("bypass_lan"); }
+                    }
+
+                    TwineToggleRow {
+                        label: "AdBlock";
+                        checked: AppData.preset-adblock;
+                        show-divider: false;
+                        toggled(_) => { Logic.toggle-preset("adblock"); }
+                    }
+                }
+
+                Rectangle { height: 2px; }
+
+                // Per-profile GitHub geo sources (pre-filled with recommended defaults)
+                TwineSectionTitle { title: "GitHub geo sources"; }
+
+                TwineSection {
+                    ProfileFieldRow {
+                        label: "geosite.srs";
+                        description: "SagerNet · sing-box RU domains";
+                        mono: true;
+                        text <=> root.draft-geosite-srs;
+                    }
+
+                    ProfileFieldRow {
+                        label: "geoip.srs";
+                        description: "SagerNet · sing-box RU IPs";
+                        mono: true;
+                        text <=> root.draft-geoip-srs;
+                    }
+
+                    ProfileFieldRow {
+                        label: "geosite.dat";
+                        description: "Loyalsoldier · Xray domains";
+                        mono: true;
+                        text <=> root.draft-geosite-dat;
+                    }
+
+                    ProfileFieldRow {
+                        label: "geoip.dat";
+                        description: "Loyalsoldier · Xray IPs";
+                        mono: true;
+                        show-divider: false;
+                        text <=> root.draft-geoip-dat;
+                    }
+                }
+
+                Rectangle { height: 6px; }
+
+                HorizontalLayout {
+                    spacing: 8px;
+
+                    if AppData.routing-profile-count > 1 : TwineButton {
+                        label: "Delete profile";
+                        danger: true;
+                        clicked => {
+                            Logic.delete-routing-profile(AppData.active-routing-id);
+                            root.sub-page = 0;
+                        }
+                    }
+
+                    Rectangle { horizontal-stretch: 1; }
+
+                    TwineButton {
+                        label: "Reset geo links";
+                        clicked => { Logic.reset-routing-profile-geo(AppData.active-routing-id); }
+                    }
+
+                    TwineButton {
+                        min-width: 112px;
+                        label: "Save changes";
+                        primary: true;
+                        clicked => {
+                            Logic.save-routing-profile(
+                                AppData.active-routing-id,
+                                root.draft-profile-name,
+                                root.draft-geosite-srs,
+                                root.draft-geoip-srs,
+                                root.draft-geosite-dat,
+                                root.draft-geoip-dat
+                            );
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+
+    // =========================================================================
+    // SUB-PAGE 2: THRONE-INSPIRED MASTER-DETAIL RULES EDITOR
+    // =========================================================================
+    TwineAnimatedPage {
+        active: root.sub-page == 2;
+        enter-x: root.page-dir * 20px;
+        width: parent.width;
+        height: parent.height;
+
+    VerticalLayout {
+        padding-left: 20px;
+        padding-right: 10px;
+        padding-top: 16px;
+        padding-bottom: 12px;
+        spacing: 12px;
+        width: parent.width;
+        height: parent.height;
+
+        BreadcrumbHeader {
+            current-title: AppData.active-routing-name;
+            sub-title: "Rules";
+            parent-clicked => { root.sub-page = 0; }
+            current-clicked => { root.sub-page = 1; }
+
+            TwineButton {
+                label: "Back";
+                clicked => { root.sub-page = 1; }
+            }
+        }
+
+        HorizontalLayout {
+            padding-right: 12px;
+            spacing: 12px;
+            vertical-stretch: 1;
+
+            // LEFT PANEL: Ordered rule list + filter + Everything else footer
+            TwineSection {
+                horizontal-stretch: 3;
+                min-width: 224px;
+                max-width: 278px;
+                vertical-stretch: 1;
+
+                // Top toolbar: New rule + filter
+                HorizontalLayout {
+                    padding: 8px;
+                    spacing: 6px;
+                    vertical-stretch: 0;
+
+                    TwineButton {
+                        label: "+ New";
+                        primary: true;
+                        clicked => { Logic.create-empty-rule(0); }
+                    }
+
+                    TwineTextField {
+                        horizontal-stretch: 1;
+                        show-search-icon: true;
+                        placeholder: "Filter...";
+                        text <=> root.rules-filter;
+                        edited(t) => { Logic.set-rules-filter(t); }
+                    }
+                }
+
+                TwineDivider {}
+
+                // Scrollable rules list
+                if AppData.rules.length == 0 : Rectangle {
+                    vertical-stretch: 1;
+
+                    Text {
+                        text: "No rules yet";
+                        font-size: 12px;
+                        color: Theme.text-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                if AppData.rules.length > 0 : ListView {
+                    vertical-stretch: 1;
+
+                    for rule[idx] in AppData.rules : Rectangle {
+                        height: 46px;
+                        background: rule.selected
+                            ? Theme.bg-row-selected
+                            : (r-touch.has-hover ? Theme.bg-card-hover : transparent);
+
+                        animate background { duration: 130ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                        // Selection accent bar
+                        if rule.selected : Rectangle {
+                            x: 0px;
+                            y: 9px;
+                            width: 3px;
+                            height: parent.height - 18px;
+                            border-radius: 1.5px;
+                            background: Theme.accent;
+                        }
+
+                        r-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { Logic.select-rule(rule.id); }
+                        }
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 7px;
+
+                            // Enabled checkbox
+                            Rectangle {
+                                width: 16px;
+                                height: 16px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 4px;
+                                background: rule.enabled ? Theme.accent : transparent;
+                                border-width: rule.enabled ? 0px : 1.5px;
+                                border-color: Theme.text-muted;
+
+                                animate background { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                                if rule.enabled : Image {
+                                    source: @image-url("../icons/check.svg");
+                                    width: 11px;
+                                    height: 11px;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    colorize: Theme.accent-fg;
+                                }
+
+                                chk-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { Logic.toggle-rule(rule.id); }
+                                }
+                            }
+
+                            Text {
+                                text: "\{rule.priority}";
+                                width: 14px;
+                                font-size: 11px;
+                                font-family: "Consolas";
+                                color: Theme.text-muted;
+                                vertical-alignment: center;
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 1px;
+                                horizontal-stretch: 1;
+                                opacity: rule.enabled ? 1.0 : 0.5;
+
+                                Text {
+                                    text: rule.name;
+                                    font-size: 12.5px;
+                                    font-weight: rule.selected ? 600 : 400;
+                                    color: Theme.text-primary;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    text: rule.entry-count == 0
+                                        ? "empty"
+                                        : "\{rule.entry-count} entr\{rule.entry-count == 1 ? "y" : "ies"}";
+                                    font-size: 10px;
+                                    color: Theme.text-muted;
+                                    overflow: elide;
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 0;
+                                opacity: rule.enabled ? 1.0 : 0.5;
+                                ActionPill { action: rule.action; }
+                            }
+                        }
+
+                        if idx + 1 < AppData.rules.length : Rectangle {
+                            x: 0px;
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Theme.border-subtle;
+                        }
+                    }
+                }
+
+                TwineDivider {}
+
+                // Pinned fallback row ("Everything else" — just like Throne)
+                Rectangle {
+                    height: 44px;
+                    vertical-stretch: 0;
+                    background: fb-touch.has-hover ? Theme.bg-card-hover : Theme.bg-sidebar;
+
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 10px;
+                        spacing: 8px;
+
+                        Text {
+                            text: "Everything else";
+                            font-size: 12px;
+                            font-weight: 600;
+                            color: Theme.text-primary;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 0;
+                            ActionPill { action: AppData.final-direct ? "DIRECT" : "PROXY"; }
+                        }
+                    }
+
+                    fb-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { Logic.toggle-final-action(); }
+                    }
+                }
+            }
+
+            // RIGHT PANEL: Visual entries editor + live auto-detect + quick picker
+            TwineSection {
+                horizontal-stretch: 7;
+                vertical-stretch: 1;
+
+                // Empty state when no rule exists
+                if AppData.selected-rule-id == "" : VerticalLayout {
+                    vertical-stretch: 1;
+                    alignment: center;
+                    spacing: 14px;
+                    padding: 24px;
+
+                    Text {
+                        text: "Create a rule to route apps, domains, IPs, or rule-sets visually.";
+                        font-size: 13px;
+                        color: Theme.text-muted;
+                        horizontal-alignment: center;
+                        wrap: word-wrap;
+                    }
+
+                    HorizontalLayout {
+                        alignment: center;
+                        spacing: 8px;
+
+                        TwineButton {
+                            label: "+ Proxy rule";
+                            primary: true;
+                            clicked => { Logic.create-empty-rule(0); }
+                        }
+                        TwineButton {
+                            label: "+ Direct rule";
+                            clicked => { Logic.create-empty-rule(1); }
+                        }
+                        TwineButton {
+                            label: "+ Block rule";
+                            clicked => { Logic.create-empty-rule(2); }
+                        }
+                    }
+                }
+
+                // Active selected rule editor
+                if AppData.selected-rule-id != "" : VerticalLayout {
+                    vertical-stretch: 1;
+                    spacing: 0px;
+
+                    // Rule detail header: editable name + action + reorder + delete
+                    HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        padding-top: 9px;
+                        padding-bottom: 9px;
+                        spacing: 8px;
+                        vertical-stretch: 0;
+
+                        TwineTextField {
+                            horizontal-stretch: 1;
+                            show-clear-button: false;
+                            placeholder: "Rule name";
+                            text <=> root.draft-rule-name;
+                            accepted(v) => { Logic.rename-rule(AppData.selected-rule-id, v); }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 0;
+                            TwineSegTrack {
+                                count: 3;
+                                active-index: AppData.selected-rule-action;
+                                track-bg: Theme.bg-input;
+                                width: 176px;
+
+                                TwineSegButton {
+                                    horizontal-stretch: 1;
+                                    show-active-bg: false;
+                                    label: "Proxy";
+                                    active: AppData.selected-rule-action == 0;
+                                    clicked => { Logic.set-rule-action(AppData.selected-rule-id, 0); }
+                                }
+                                TwineSegButton {
+                                    horizontal-stretch: 1;
+                                    show-active-bg: false;
+                                    label: "Direct";
+                                    active: AppData.selected-rule-action == 1;
+                                    clicked => { Logic.set-rule-action(AppData.selected-rule-id, 1); }
+                                }
+                                TwineSegButton {
+                                    horizontal-stretch: 1;
+                                    show-active-bg: false;
+                                    label: "Block";
+                                    active: AppData.selected-rule-action == 2;
+                                    clicked => { Logic.set-rule-action(AppData.selected-rule-id, 2); }
+                                }
+                            }
+                        }
+
+                        VerticalLayout {
+                            alignment: center;
+                            horizontal-stretch: 0;
+                            HorizontalLayout {
+                                spacing: 4px;
+                                TwineSegButton { label: "↑"; active: false; clicked => { Logic.move-rule(AppData.selected-rule-id, -1); } }
+                                TwineSegButton { label: "↓"; active: false; clicked => { Logic.move-rule(AppData.selected-rule-id, 1); } }
+                                TwineButton {
+                                    label: "×";
+                                    danger: true;
+                                    clicked => { Logic.delete-rule(AppData.selected-rule-id); }
+                                }
+                            }
+                        }
+                    }
+
+                    TwineDivider {}
+
+                    // Entries list
+                    if AppData.selected-rule-entries.length == 0 : Rectangle {
+                        vertical-stretch: 1;
+
+                        Text {
+                            text: "No entries yet. Pick a type on the left, then choose or type a value below.";
+                            font-size: 12px;
+                            color: Theme.text-muted;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    if AppData.selected-rule-entries.length > 0 : ListView {
+                        vertical-stretch: 1;
+
+                        for entry[idx] in AppData.selected-rule-entries : Rectangle {
+                            height: 38px;
+                            background: er-touch.has-hover ? Theme.bg-card-hover : transparent;
+
+                            er-touch := TouchArea { enabled: false; }
+
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 10px;
+                                spacing: 10px;
+
+                                if entry.is-path : Image {
+                                    source: @image-url("../icons/folder.svg");
+                                    width: 15px;
+                                    height: 15px;
+                                    y: (parent.height - self.height) / 2;
+                                    colorize: Theme.accent;
+                                }
+
+                                if !entry.is-path && entry.has-icon : Image {
+                                    source: entry.icon;
+                                    width: 16px;
+                                    height: 16px;
+                                    y: (parent.height - self.height) / 2;
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    horizontal-stretch: 0;
+                                    EntryBadge { kind: entry.kind; }
+                                }
+
+                                Text {
+                                    text: entry.value;
+                                    font-size: 12.5px;
+                                    font-family: (entry.kind == "ip/cidr" || entry.kind == "ruleset" || entry.kind == "process" || entry.kind == "path" || entry.kind == "geoip" || entry.kind == "geosite") ? "Consolas" : "Segoe UI";
+                                    color: Theme.text-primary;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                Rectangle {
+                                    width: 24px;
+                                    height: 24px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 5px;
+                                    background: rm-touch.has-hover ? Theme.danger-soft : transparent;
+
+                                    Text {
+                                        text: "×";
+                                        font-size: 13px;
+                                        font-weight: 700;
+                                        color: rm-touch.has-hover ? Theme.danger : Theme.text-muted;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+
+                                    rm-touch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            Logic.remove-rule-entry(AppData.selected-rule-id, entry.kind, entry.value);
+                                        }
+                                    }
+                                }
+                            }
+
+                            if idx + 1 < AppData.selected-rule-entries.length : Rectangle {
+                                x: 0px;
+                                y: parent.height - 1px;
+                                width: parent.width;
+                                height: 1px;
+                                background: Theme.border-subtle;
+                            }
+                        }
+                    }
+
+                    // Compact animated suggestion popover (bounded to fit neatly inside right panel)
+                    sug-wrap := Rectangle {
+                        private property <bool> sug-open: root.show-suggestions && AppData.rule-suggestions.length > 0;
+                        private property <float> prog: 0.0;
+                        private property <length> card-h: min(192px, AppData.rule-suggestions.length * 36px + 34px);
+
+                        states [
+                            shown when self.sug-open : {
+                                prog: 1.0;
+                                in { animate prog { duration: 180ms; easing: cubic-bezier(0.16, 1, 0.3, 1); } }
+                                out { animate prog { duration: 120ms; easing: cubic-bezier(0.4, 0, 1, 1); } }
+                            }
+                        ]
+
+                        vertical-stretch: 0;
+                        height: (self.card-h + 6px) * self.prog;
+                        opacity: self.prog;
+                        clip: true;
+                        visible: self.prog > 0.01;
+
+                        Rectangle {
+                            x: 10px;
+                            y: 6px * (1.0 - sug-wrap.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
+                            width: max(0px, parent.width - 20px);
+                            height: sug-wrap.card-h;
+                            border-radius: 8px;
+                            background: Theme.bg-sidebar;
+                            border-width: 1px;
+                            border-color: Theme.border-strong;
+                            clip: true;
+
+                            VerticalLayout {
+                                spacing: 0px;
+
+                                // Compact popover header
+                                HorizontalLayout {
+                                    height: 30px;
+                                    padding-left: 10px;
+                                    padding-right: 8px;
+                                    spacing: 8px;
+
+                                    VerticalLayout {
+                                        alignment: center;
+                                        horizontal-stretch: 0;
+                                        EntryBadge { kind: root.selected-entry-kind; }
+                                    }
+
+                                    Text {
+                                        text: root.selected-entry-kind == "process"
+                                            ? "Active Windows apps"
+                                            : (root.selected-entry-kind == "path"
+                                                ? "Executable paths"
+                                                : (root.selected-entry-kind == "geoip"
+                                                    ? "GeoIP tags"
+                                                    : (root.selected-entry-kind == "geosite"
+                                                        ? "GeoSite categories"
+                                                        : (root.selected-entry-kind == "ruleset"
+                                                            ? "Local rule-sets"
+                                                            : (root.selected-entry-kind == "ip/cidr"
+                                                                ? "Common subnets"
+                                                                : "Popular domains")))));
+                                        font-size: 11px;
+                                        color: Theme.text-muted;
+                                        horizontal-stretch: 1;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+
+                                    if root.selected-entry-kind == "process" || root.selected-entry-kind == "path" : Rectangle {
+                                        width: 22px;
+                                        height: 22px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: 4px;
+                                        background: ref-sug.has-hover ? Theme.bg-card-hover : transparent;
+
+                                        Image {
+                                            source: @image-url("../icons/refresh.svg");
+                                            width: 12px;
+                                            height: 12px;
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            colorize: ref-sug.has-hover ? Theme.text-primary : Theme.text-muted;
+                                        }
+
+                                        ref-sug := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => {
+                                                Logic.refresh-processes(root.entry-draft);
+                                                Logic.update-rule-entry-draft(root.selected-entry-kind, root.entry-draft);
+                                            }
+                                        }
+                                    }
+
+                                    Rectangle {
+                                        width: 22px;
+                                        height: 22px;
+                                        y: (parent.height - self.height) / 2;
+                                        border-radius: 4px;
+                                        background: cls-sug.has-hover ? Theme.bg-card-hover : transparent;
+
+                                        Image {
+                                            source: @image-url("../icons/close.svg");
+                                            width: 11px;
+                                            height: 11px;
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            colorize: cls-sug.has-hover ? Theme.text-primary : Theme.text-muted;
+                                        }
+
+                                        cls-sug := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { root.show-suggestions = false; }
+                                        }
+                                    }
+                                }
+
+                                TwineDivider {}
+
+                                ListView {
+                                    vertical-stretch: 1;
+                                    for sug in AppData.rule-suggestions : QuickPickItem {
+                                        kind: sug.kind;
+                                        value: sug.value;
+                                        subtitle: sug.subtitle;
+                                        icon: sug.icon;
+                                        has-icon: sug.has-icon;
+                                        is-path: sug.is-path;
+                                        clicked => {
+                                            Logic.add-quick-rule-entry(AppData.selected-rule-id, sug.kind, sug.value);
+                                            root.entry-draft = "";
+                                            root.show-suggestions = false;
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    TwineDivider {}
+
+                    // Two-field adaptive bar: [Type dropdown] [Adaptive value input] [Add]
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        padding-top: 9px;
+                        padding-bottom: 9px;
+                        spacing: 8px;
+                        vertical-stretch: 0;
+
+                        EntryTypeSelect {
+                            current-kind: root.selected-entry-kind;
+                            selected(kind) => {
+                                root.selected-entry-kind = kind;
+                                root.entry-draft = "";
+                                if (kind != "domain" && kind != "keyword") {
+                                    root.show-suggestions = true;
+                                    Logic.update-rule-entry-draft(kind, "");
+                                } else {
+                                    root.show-suggestions = false;
+                                }
+                            }
+                        }
+
+                        TwineTextField {
+                            horizontal-stretch: 1;
+                            mono: root.selected-entry-kind == "ip/cidr"
+                                || root.selected-entry-kind == "process"
+                                || root.selected-entry-kind == "path"
+                                || root.selected-entry-kind == "geoip"
+                                || root.selected-entry-kind == "geosite"
+                                || root.selected-entry-kind == "ruleset";
+                            placeholder: root.selected-entry-kind == "process"
+                                ? "Click to pick active .exe or type name..."
+                                : (root.selected-entry-kind == "path"
+                                    ? "Click to pick executable path..."
+                                    : (root.selected-entry-kind == "geoip"
+                                        ? "private, ru, telegram, us..."
+                                        : (root.selected-entry-kind == "geosite"
+                                            ? "category-ads-all, category-ru, youtube..."
+                                            : (root.selected-entry-kind == "ruleset"
+                                                ? "geosite-ru, geoip-ru..."
+                                                : (root.selected-entry-kind == "ip/cidr"
+                                                    ? "192.168.0.0/16, 1.1.1.1..."
+                                                    : (root.selected-entry-kind == "domain"
+                                                        ? "exact.example.org"
+                                                        : (root.selected-entry-kind == "keyword"
+                                                            ? "tracker, analytics"
+                                                            : "youtube.com, discord.com...")))))));
+                            text <=> root.entry-draft;
+                            focused => {
+                                if (root.selected-entry-kind != "domain" && root.selected-entry-kind != "keyword") {
+                                    root.show-suggestions = true;
+                                    Logic.update-rule-entry-draft(root.selected-entry-kind, root.entry-draft);
+                                }
+                            }
+                            edited(txt) => {
+                                if (root.selected-entry-kind != "domain" && root.selected-entry-kind != "keyword") {
+                                    root.show-suggestions = true;
+                                    Logic.update-rule-entry-draft(root.selected-entry-kind, txt);
+                                }
+                            }
+                            accepted(txt) => {
+                                Logic.add-rule-entries(AppData.selected-rule-id, root.selected-entry-kind, txt);
+                                root.entry-draft = "";
+                                root.show-suggestions = false;
+                            }
+                        }
+
+                        TwineButton {
+                            min-width: 64px;
+                            label: "Add";
+                            primary: true;
+                            clicked => {
+                                Logic.add-rule-entries(AppData.selected-rule-id, root.selected-entry-kind, root.entry-draft);
+                                root.entry-draft = "";
+                                root.show-suggestions = false;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+
+    // =========================================================================
+    // SUB-PAGE 3: GEO DATABASES FOR THIS PROFILE
+    // =========================================================================
+    TwineAnimatedPage {
+        active: root.sub-page == 3;
+        enter-x: root.page-dir * 20px;
+        width: parent.width;
+        height: parent.height;
+
+    VerticalLayout {
+        padding-left: 20px;
+        padding-right: 10px;
+        padding-top: 16px;
+        padding-bottom: 12px;
+        spacing: 12px;
+        width: parent.width;
+        height: parent.height;
+
+        BreadcrumbHeader {
+            current-title: AppData.active-routing-name;
+            sub-title: "Databases";
+            parent-clicked => { root.sub-page = 0; }
+            current-clicked => { root.sub-page = 1; }
+
+            TwineButton {
+                label: "Back";
+                clicked => { root.sub-page = 1; }
+            }
+        }
+
+        VerticalLayout {
+            padding-right: 12px;
+            spacing: 8px;
+            vertical-stretch: 1;
+
+            TwineSection {
+                vertical-stretch: 1;
+
+                ListView {
+                    vertical-stretch: 1;
+
+                    for asset[idx] in AppData.rule-assets : Rectangle {
+                        height: 58px;
+                        background: transparent;
+
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            spacing: 12px;
+
+                            Rectangle {
+                                width: 42px;
+                                height: 22px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 5px;
+                                background: asset.format == "SRS" ? Theme.accent-soft : Theme.warning-soft;
+
+                                Text {
+                                    text: asset.format;
+                                    font-size: 10.5px;
+                                    font-weight: 700;
+                                    color: asset.format == "SRS" ? Theme.accent : Theme.warning;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                horizontal-stretch: 1;
+
+                                Text {
+                                    text: asset.title;
+                                    font-size: 13px;
+                                    font-weight: 500;
+                                    color: Theme.text-primary;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    text: "\{asset.tag} · \{asset.status} · \{asset.source-label}";
+                                    font-size: 11px;
+                                    color: asset.installed ? Theme.success : Theme.text-muted;
+                                    overflow: elide;
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 0;
+                                TwineButton {
+                                    min-width: 84px;
+                                    label: asset.downloading ? "Loading" : (asset.installed ? "Update" : "Download");
+                                    primary: !asset.installed && !asset.downloading;
+                                    loading: asset.downloading;
+                                    disabled: asset.downloading;
+                                    clicked => { Logic.download-asset(asset.tag); }
+                                }
+                            }
+                        }
+
+                        if idx + 1 < AppData.rule-assets.length : Rectangle {
+                            x: 0px;
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Theme.border-subtle;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+
+    // =========================================================================
+    // SUB-PAGE 4: OPT-IN COMMUNITY ROUTING PRESETS
+    // =========================================================================
+    TwineAnimatedPage {
+        active: root.sub-page == 4;
+        enter-x: root.page-dir * 20px;
+        width: parent.width;
+        height: parent.height;
+
+    VerticalLayout {
+        padding-left: 20px;
+        padding-right: 10px;
+        padding-top: 16px;
+        padding-bottom: 12px;
+        spacing: 12px;
+        width: parent.width;
+        height: parent.height;
+
+        BreadcrumbHeader {
+            current-title: "Presets";
+            parent-clicked => { root.sub-page = 0; }
+
+            TwineButton {
+                label: "Back";
+                clicked => { root.sub-page = 0; }
+            }
+        }
+
+        ScrollView {
+            vertical-stretch: 1;
+            content-width: self.visible-width;
+
+            VerticalLayout {
+                padding-top: 2px;
+                padding-right: 12px;
+                padding-bottom: 10px;
+                spacing: 8px;
+                alignment: start;
+
+                Text {
+                    text: "Optional presets from community projects. Twine always keeps Default clean until you add one.";
+                    font-size: 11.5px;
+                    color: Theme.text-muted;
+                    wrap: word-wrap;
+                }
+
+                TwineSection {
+                    for preset[idx] in AppData.routing-presets : Rectangle {
+                        min-height: 64px;
+                        background: transparent;
+
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            padding-top: 10px;
+                            padding-bottom: 10px;
+                            spacing: 12px;
+
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                horizontal-stretch: 1;
+
+                                Text {
+                                    text: preset.title;
+                                    font-size: 13px;
+                                    font-weight: 600;
+                                    color: Theme.text-primary;
+                                    overflow: elide;
+                                }
+
+                                Text {
+                                    text: preset.description;
+                                    font-size: 11.5px;
+                                    color: Theme.text-secondary;
+                                    wrap: word-wrap;
+                                }
+
+                                Text {
+                                    text: preset.source;
+                                    font-size: 10.5px;
+                                    color: Theme.text-muted;
+                                    overflow: elide;
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                horizontal-stretch: 0;
+
+                                TwineButton {
+                                    min-width: 82px;
+                                    label: preset.downloading
+                                        ? "Adding"
+                                        : (preset.installed ? "Added" : "Add");
+                                    primary: !preset.installed && !preset.downloading;
+                                    loading: preset.downloading;
+                                    disabled: preset.downloading;
+                                    clicked => {
+                                        Logic.install-routing-preset(preset.id);
+                                    }
+                                }
+                            }
+                        }
+
+                        if idx + 1 < AppData.routing-presets.length : Rectangle {
+                            x: 0px;
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Theme.border-subtle;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+}

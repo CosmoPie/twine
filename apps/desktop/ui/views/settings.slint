@@ -1,0 +1,1180 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { AppData, Logic } from "../globals.slint";
+import { RawJsonView } from "raw_json.slint";
+import {
+    TwinePageHeader, TwineSectionTitle, TwineSection, TwineButton,
+    TwineTextField, TwineToggleRow, TwineSelectRow, TwineActionRow,
+    TwineInfoRow, TwineNavRow, TwineAccentSwatch, TwineCollapse,
+    TwineAutoGroupRow, TwineAutoSelectEditor, TwineAnimatedPage,
+} from "../components.slint";
+
+export component SettingsView inherits Rectangle {
+    in property <bool> is-active: true;
+    in-out property <bool> show-raw-json: false;
+    in-out property <bool> show-global-auto: false;
+    clip: true;
+
+    private property <int> page-idx: root.show-raw-json ? 2 : (root.show-global-auto ? 1 : 0);
+    private property <int> prev-page: 0;
+    private property <int> page-dir: 1;
+
+    changed is-active => {
+        if (!root.is-active) {
+            root.confirm-reset-settings = false;
+            root.confirm-factory-reset = false;
+            root.ed-confirm-delete = false;
+        }
+    }
+
+    changed page-idx => {
+        root.page-dir = root.page-idx >= root.prev-page ? 1 : -1;
+        root.prev-page = root.page-idx;
+        root.confirm-reset-settings = false;
+        root.confirm-factory-reset = false;
+    }
+
+    private property <string> editing-group-id: AppData.auto-editor-group.id;
+    private property <string> ed-name: AppData.auto-editor-group.name;
+    private property <int> ed-icon: AppData.auto-editor-group.icon-idx;
+    private property <bool> ed-enabled: AppData.auto-editor-group.enabled;
+    private property <int> ed-mode: AppData.auto-editor-group.mode-idx;
+    private property <string> ed-keywords: AppData.auto-editor-group.keywords;
+    private property <string> ed-filter: "";
+    private property <bool> ed-confirm-delete: false;
+
+    private property <string> sync-ed-id: AppData.auto-editor-group.id;
+    changed sync-ed-id => {
+        if (root.show-global-auto && AppData.auto-editor-group.id != "") {
+            root.editing-group-id = AppData.auto-editor-group.id;
+            root.ed-name = AppData.auto-editor-group.name;
+            root.ed-icon = AppData.auto-editor-group.icon-idx;
+            root.ed-enabled = AppData.auto-editor-group.enabled;
+            root.ed-mode = AppData.auto-editor-group.mode-idx;
+            root.ed-keywords = AppData.auto-editor-group.keywords;
+            root.ed-filter = "";
+            root.ed-confirm-delete = false;
+        }
+    }
+
+    // Padding moved inside sub-pages 0 and 1 so RawJsonView keeps its own layout
+    private property <string> port-draft: AppData.settings-mixed-port;
+    private property <string> frag-len-draft: AppData.settings-frag-length;
+    private property <string> frag-int-draft: AppData.settings-frag-interval;
+    private property <string> frag-split-draft: AppData.settings-frag-max-split;
+    private property <string> noise-pkt-draft: AppData.settings-noise-packet;
+    private property <string> noise-delay-draft: AppData.settings-noise-delay;
+    private property <string> ping-url-draft: AppData.settings-ping-url;
+    private property <string> ping-conc-draft: AppData.settings-ping-concurrency;
+    private property <string> dns-remote-draft: AppData.settings-dns-remote;
+    private property <string> dns-direct-draft: AppData.settings-dns-direct;
+    private property <bool> confirm-reset-settings: false;
+    private property <bool> confirm-factory-reset: false;
+
+    private property <string> sync-port: AppData.settings-mixed-port;
+    private property <string> sync-frag-len: AppData.settings-frag-length;
+    private property <string> sync-frag-int: AppData.settings-frag-interval;
+    private property <string> sync-frag-split: AppData.settings-frag-max-split;
+    private property <string> sync-noise-pkt: AppData.settings-noise-packet;
+    private property <string> sync-noise-delay: AppData.settings-noise-delay;
+    private property <string> sync-ping-url: AppData.settings-ping-url;
+    private property <string> sync-ping-conc: AppData.settings-ping-concurrency;
+    private property <string> sync-dns-remote: AppData.settings-dns-remote;
+    private property <string> sync-dns-direct: AppData.settings-dns-direct;
+
+    changed sync-port => { root.port-draft = AppData.settings-mixed-port; }
+    changed sync-frag-len => { root.frag-len-draft = AppData.settings-frag-length; }
+    changed sync-frag-int => { root.frag-int-draft = AppData.settings-frag-interval; }
+    changed sync-frag-split => { root.frag-split-draft = AppData.settings-frag-max-split; }
+    changed sync-noise-pkt => { root.noise-pkt-draft = AppData.settings-noise-packet; }
+    changed sync-noise-delay => { root.noise-delay-draft = AppData.settings-noise-delay; }
+    changed sync-ping-url => { root.ping-url-draft = AppData.settings-ping-url; }
+    changed sync-ping-conc => { root.ping-conc-draft = AppData.settings-ping-concurrency; }
+    changed sync-dns-remote => { root.dns-remote-draft = AppData.settings-dns-remote; }
+    changed sync-dns-direct => { root.dns-direct-draft = AppData.settings-dns-direct; }
+
+    TwineAnimatedPage {
+        active: root.show-raw-json;
+        enter-x: root.page-dir * 20px;
+        width: parent.width;
+        height: parent.height;
+
+        RawJsonView {
+            width: parent.width;
+            height: parent.height;
+            show-back: true;
+            back-clicked => { root.show-raw-json = false; }
+        }
+    }
+
+    TwineAnimatedPage {
+        active: !root.show-raw-json && root.show-global-auto;
+        enter-x: root.page-dir * 20px;
+        width: parent.width;
+        height: parent.height;
+
+    VerticalLayout {
+        padding-left: 20px;
+        padding-right: 10px;
+        padding-top: 16px;
+        padding-bottom: 12px;
+        spacing: 12px;
+        width: parent.width;
+        height: parent.height;
+
+        HorizontalLayout {
+            padding-right: 12px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                alignment: start;
+                spacing: 7px;
+                horizontal-stretch: 1;
+
+                Text {
+                    text: "Settings";
+                    font-size: 19px;
+                    font-weight: 600;
+                    color: s-back-touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+                    vertical-alignment: center;
+
+                    s-back-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => { root.show-global-auto = false; }
+                    }
+                }
+
+                Text {
+                    text: "/";
+                    font-size: 16px;
+                    color: Theme.text-muted;
+                    vertical-alignment: center;
+                }
+
+                Text {
+                    text: root.ed-name != "" ? root.ed-name : "Auto-Select";
+                    font-size: 19px;
+                    font-weight: 600;
+                    color: Theme.accent;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+            }
+
+            if AppData.settings-saved-notice != "" : Text {
+                text: AppData.settings-saved-notice;
+                font-size: 12px;
+                font-weight: 500;
+                color: Theme.accent;
+                vertical-alignment: center;
+            }
+
+            TwineButton {
+                label: "Save";
+                primary: true;
+                clicked => {
+                    Logic.save-auto-group(
+                        "",
+                        root.editing-group-id,
+                        root.ed-name,
+                        root.ed-icon,
+                        root.ed-enabled,
+                        root.ed-mode,
+                        root.ed-keywords,
+                    );
+                }
+            }
+
+            TwineButton {
+                label: "Back";
+                clicked => { root.show-global-auto = false; }
+            }
+        }
+
+        TwineAutoSelectEditor {
+            group-name <=> root.ed-name;
+            icon-idx <=> root.ed-icon;
+            group-enabled <=> root.ed-enabled;
+            mode-idx <=> root.ed-mode;
+            keywords-draft <=> root.ed-keywords;
+            filter-text <=> root.ed-filter;
+            active-count: AppData.auto-editor-active-count;
+            items: AppData.auto-editor-items;
+            confirm-delete <=> root.ed-confirm-delete;
+            save-clicked => {
+                Logic.save-auto-group(
+                    "",
+                    root.editing-group-id,
+                    root.ed-name,
+                    root.ed-icon,
+                    root.ed-enabled,
+                    root.ed-mode,
+                    root.ed-keywords,
+                );
+            }
+            mode-changed(m) => {
+                Logic.save-auto-group(
+                    "",
+                    root.editing-group-id,
+                    root.ed-name,
+                    root.ed-icon,
+                    root.ed-enabled,
+                    m,
+                    root.ed-keywords,
+                );
+            }
+            keywords-applied(kw) => {
+                Logic.save-auto-group(
+                    "",
+                    root.editing-group-id,
+                    root.ed-name,
+                    root.ed-icon,
+                    root.ed-enabled,
+                    root.ed-mode,
+                    kw,
+                );
+            }
+            filter-edited(t) => {
+                Logic.load-auto-group-editor("", root.editing-group-id, t);
+            }
+            toggle-server(key) => {
+                Logic.toggle-auto-group-key("", root.editing-group-id, key);
+            }
+            bulk-set(list-all) => {
+                Logic.set-all-auto-group-keys("", root.editing-group-id, list-all, root.ed-filter);
+            }
+            delete-clicked => {
+                Logic.delete-auto-group("", root.editing-group-id);
+                root.show-global-auto = false;
+            }
+        }
+    }
+    }
+
+    TwineAnimatedPage {
+        active: !root.show-raw-json && !root.show-global-auto;
+        enter-x: root.page-dir * 20px;
+        width: parent.width;
+        height: parent.height;
+
+    VerticalLayout {
+        padding-left: 20px;
+        padding-right: 10px;
+        padding-top: 16px;
+        padding-bottom: 12px;
+        spacing: 10px;
+        width: parent.width;
+        height: parent.height;
+
+        TwinePageHeader {
+            title: "Settings";
+
+            if AppData.settings-saved-notice != "" : Text {
+                text: AppData.settings-saved-notice;
+                font-size: 12px;
+                font-weight: 500;
+                color: Theme.accent;
+                vertical-alignment: center;
+            }
+        }
+
+        ScrollView {
+        vertical-stretch: 1;
+        content-width: self.visible-width;
+
+        VerticalLayout {
+            padding-top: 2px;
+            padding-right: 12px;
+            padding-bottom: 10px;
+            spacing: 6px;
+            alignment: start;
+
+            // Themes & Visuals
+            TwineSectionTitle { title: "Themes"; }
+
+            TwineSection {
+                TwineSelectRow {
+                    label: "Appearance";
+                    description: "Neutral dark and light surfaces.";
+                    options: ["Dark", "Light"];
+                    current-index: Theme.dark-mode ? 0 : 1;
+                    control-width: 176px;
+                    selected(i) => {
+                        Theme.dark-mode = (i == 0);
+                        Logic.theme-changed(Theme.dark-mode);
+                    }
+                }
+
+                TwineActionRow {
+                    label: "Accent color";
+                    description: Theme.accent-idx == 0
+                        ? "Crimson (default)"
+                        : (Theme.accent-idx == 1
+                            ? "Ruby"
+                            : (Theme.accent-idx == 2
+                                ? "Emerald"
+                                : (Theme.accent-idx == 3
+                                    ? "Cobalt"
+                                    : (Theme.accent-idx == 4 ? "Violet" : "Amber"))));
+
+                    HorizontalLayout {
+                        spacing: 6px;
+                        alignment: end;
+
+                        TwineAccentSwatch {
+                            swatch-color: Theme.dark-mode ? #e1365c : #c41e47;
+                            selected: Theme.accent-idx == 0;
+                            clicked => {
+                                Theme.accent-idx = 0;
+                                Logic.accent-changed(0);
+                            }
+                        }
+                        TwineAccentSwatch {
+                            swatch-color: Theme.dark-mode ? #e0483e : #c22d25;
+                            selected: Theme.accent-idx == 1;
+                            clicked => {
+                                Theme.accent-idx = 1;
+                                Logic.accent-changed(1);
+                            }
+                        }
+                        TwineAccentSwatch {
+                            swatch-color: Theme.dark-mode ? #3ab978 : #1f8a54;
+                            selected: Theme.accent-idx == 2;
+                            clicked => {
+                                Theme.accent-idx = 2;
+                                Logic.accent-changed(2);
+                            }
+                        }
+                        TwineAccentSwatch {
+                            swatch-color: Theme.dark-mode ? #4c8bf5 : #2563eb;
+                            selected: Theme.accent-idx == 3;
+                            clicked => {
+                                Theme.accent-idx = 3;
+                                Logic.accent-changed(3);
+                            }
+                        }
+                        TwineAccentSwatch {
+                            swatch-color: Theme.dark-mode ? #9b6dff : #7c3aed;
+                            selected: Theme.accent-idx == 4;
+                            clicked => {
+                                Theme.accent-idx = 4;
+                                Logic.accent-changed(4);
+                            }
+                        }
+                        TwineAccentSwatch {
+                            swatch-color: Theme.dark-mode ? #e59a2e : #b4690e;
+                            selected: Theme.accent-idx == 5;
+                            clicked => {
+                                Theme.accent-idx = 5;
+                                Logic.accent-changed(5);
+                            }
+                        }
+                    }
+                }
+
+                TwineToggleRow {
+                    label: "Close to tray";
+                    checked: AppData.settings-minimize-to-tray;
+                    show-divider: false;
+                    toggled(v) => { Logic.set-minimize-to-tray(v); }
+                }
+            }
+
+            Rectangle { height: 2px; }
+
+            // Tunnel & Cores
+            TwineSectionTitle { title: "Tunnel & Cores"; }
+
+            TwineSection {
+                TwineSelectRow {
+                    label: "Core engine";
+                    options: ["Auto", "sing-box", "Xray"];
+                    current-index: AppData.core-mode;
+                    selected(i) => { Logic.set-core-mode(i); }
+                }
+
+                TwineSelectRow {
+                    label: "Inbound mode";
+                    options: ["System Proxy", "TUN (Service)", "Mixed (Proxy + TUN)"];
+                    current-index: AppData.inbound-mode;
+                    selected(i) => { Logic.set-inbound-mode(i); }
+                }
+
+                TwineSelectRow {
+                    label: "Traffic mode";
+                    options: ["Rule", "Global", "Direct"];
+                    current-index: AppData.proxy-mode;
+                    selected(i) => { Logic.set-proxy-mode(i); }
+                }
+
+                TwineSelectRow {
+                    label: "TUN DNS mode";
+                    options: ["RealIP", "FakeIP (RAM)"];
+                    current-index: AppData.tun-dns-mode;
+                    selected(i) => { Logic.set-tun-dns-mode(i); }
+                }
+
+                TwineActionRow {
+                    label: "Local mixed port";
+
+                    TwineTextField {
+                        width: 108px;
+                        mono: true;
+                        show-clear-button: false;
+                        text <=> root.port-draft;
+                        accepted(v) => { Logic.save-mixed-port(v); }
+                    }
+
+                    TwineButton {
+                        width: 60px;
+                        label: "Apply";
+                        primary: true;
+                        clicked => { Logic.save-mixed-port(root.port-draft); }
+                    }
+                }
+
+                TwineToggleRow {
+                    label: "Kill Switch (TUN)";
+                    description: "Keeps strict tunnel state warning and auto-retries on drop until Disconnect is clicked.";
+                    checked: AppData.settings-kill-switch;
+                    toggled(v) => { Logic.set-kill-switch(v); }
+                }
+
+                TwineActionRow {
+                    label: "TUN service";
+                    description: AppData.service-status-text;
+                    description-accent: AppData.service-running;
+                    show-divider: false;
+
+                    TwineButton {
+                        label: "Check";
+                        clicked => { Logic.refresh-service-status(); }
+                    }
+
+                    if !AppData.service-running : TwineButton {
+                        label: "Set up";
+                        primary: true;
+                        clicked => { Logic.install-service(); }
+                    }
+
+                    if AppData.service-running : TwineButton {
+                        label: "Remove";
+                        danger: true;
+                        clicked => { Logic.uninstall-service(); }
+                    }
+                }
+            }
+
+            Rectangle { height: 2px; }
+
+            // DNS Settings
+            TwineSectionTitle { title: "DNS"; }
+
+            TwineSection {
+                TwineActionRow {
+                    label: "Remote DNS (DoH)";
+                    description: "Routed through proxy (e.g. 1.1.1.1, 8.8.8.8, 9.9.9.9).";
+
+                    TwineTextField {
+                        width: 176px;
+                        mono: true;
+                        show-clear-button: false;
+                        placeholder: "1.1.1.1";
+                        text <=> root.dns-remote-draft;
+                        accepted(_) => {
+                            Logic.save-dns-config(root.dns-remote-draft, root.dns-direct-draft, AppData.settings-dns-strategy-idx);
+                        }
+                    }
+                }
+
+                TwineActionRow {
+                    label: "Direct DNS (UDP)";
+                    description: "Used for server domain resolution and direct rules.";
+
+                    TwineTextField {
+                        width: 176px;
+                        mono: true;
+                        show-clear-button: false;
+                        placeholder: "1.1.1.1";
+                        text <=> root.dns-direct-draft;
+                        accepted(_) => {
+                            Logic.save-dns-config(root.dns-remote-draft, root.dns-direct-draft, AppData.settings-dns-strategy-idx);
+                        }
+                    }
+                }
+
+                TwineSelectRow {
+                    label: "IP strategy";
+                    options: ["Prefer IPv4", "Prefer IPv6", "IPv4 Only", "IPv6 Only"];
+                    current-index: AppData.settings-dns-strategy-idx;
+                    selected(i) => {
+                        Logic.save-dns-config(root.dns-remote-draft, root.dns-direct-draft, i);
+                    }
+                }
+
+                TwineActionRow {
+                    label: "Apply DNS changes";
+                    show-divider: false;
+
+                    TwineButton {
+                        width: 68px;
+                        label: "Apply";
+                        primary: true;
+                        clicked => {
+                            Logic.save-dns-config(root.dns-remote-draft, root.dns-direct-draft, AppData.settings-dns-strategy-idx);
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 2px; }
+
+            // Startup & System Integration
+            TwineSectionTitle { title: "Startup & System"; }
+
+            TwineSection {
+                TwineToggleRow {
+                    label: "Start with Windows";
+                    description: "Registers Twine in HKCU Run (no UAC required).";
+                    checked: AppData.settings-autostart;
+                    toggled(v) => { Logic.set-autostart(v); }
+                }
+
+                TwineToggleRow {
+                    label: "Start minimized to tray";
+                    checked: AppData.settings-start-minimized;
+                    toggled(v) => { Logic.set-start-minimized(v); }
+                }
+
+                TwineToggleRow {
+                    label: "Auto-connect on launch";
+                    description: "Connects to your last selected server automatically.";
+                    checked: AppData.settings-auto-connect;
+                    toggled(v) => { Logic.set-auto-connect(v); }
+                }
+
+                TwineToggleRow {
+                    label: "Register deep links";
+                    description: "Handles twine://, vless://, and happ:// links from your browser.";
+                    checked: AppData.settings-deep-links;
+                    toggled(v) => { Logic.set-deep-links(v); }
+                }
+
+                TwineToggleRow {
+                    label: "Global hotkey (Ctrl+Alt+T)";
+                    description: "Toggle Connect / Disconnect from any application.";
+                    checked: AppData.settings-global-hotkey;
+                    show-divider: false;
+                    toggled(v) => { Logic.set-global-hotkey(v); }
+                }
+            }
+
+            Rectangle { height: 2px; }
+
+            // Backup & Restore
+            TwineSectionTitle { title: "Backup & Restore"; }
+
+            TwineSection {
+                TwineActionRow {
+                    label: "Settings only (no user data)";
+                    description: "Exports/imports only preferences, theme, DNS, and toggles — zero subscriptions or profiles.";
+
+                    TwineButton {
+                        width: 96px;
+                        label: "Import";
+                        clicked => { Logic.import-settings-only(); }
+                    }
+
+                    TwineButton {
+                        width: 96px;
+                        label: "Export";
+                        clicked => { Logic.export-settings-only(); }
+                    }
+                }
+
+                TwineActionRow {
+                    label: "Full configuration backup";
+                    description: AppData.backup-status != "" ? AppData.backup-status : "Exports/imports settings, subscriptions, archives, and routing profiles.";
+                    description-accent: AppData.backup-status != "";
+                    show-divider: false;
+
+                    TwineButton {
+                        width: 96px;
+                        label: "Import .json";
+                        clicked => { Logic.import-backup(); }
+                    }
+
+                    TwineButton {
+                        width: 96px;
+                        label: "Export .json";
+                        primary: true;
+                        clicked => { Logic.export-backup(); }
+                    }
+                }
+            }
+
+            Rectangle { height: 2px; }
+
+            // Global Auto-Select (disabled by default; custom buttons above all subscriptions)
+            TwineSectionTitle { title: "Global Auto-Select"; }
+
+            TwineSection {
+                TwineToggleRow {
+                    label: "Enable global auto-select";
+                    description: "Shows custom auto-select buttons above all subscriptions.";
+                    checked: AppData.global-auto-enabled;
+                    show-divider: AppData.global-auto-enabled;
+                    toggled(v) => { Logic.set-global-auto-enabled(v); }
+                }
+
+                TwineCollapse {
+                    open: AppData.global-auto-enabled;
+                    slide-offset: 4px;
+
+                    for grp in AppData.global-auto-groups : TwineAutoGroupRow {
+                        icon-idx: grp.icon-idx;
+                        label: grp.name;
+                        status: grp.summary;
+                        enabled: grp.enabled;
+                        show-divider: true;
+                        clicked => {
+                            root.editing-group-id = grp.id;
+                            root.ed-name = grp.name;
+                            root.ed-icon = grp.icon-idx;
+                            root.ed-enabled = grp.enabled;
+                            root.ed-mode = grp.mode-idx;
+                            root.ed-keywords = grp.keywords;
+                            root.ed-filter = "";
+                            root.ed-confirm-delete = false;
+                            Logic.load-auto-group-editor("", grp.id, "");
+                            root.show-global-auto = true;
+                        }
+                    }
+
+                    TwineActionRow {
+                        label: "Custom buttons";
+                        description: "Create Include or Exclude lists with any name and icon.";
+                        show-divider: false;
+
+                        TwineButton {
+                            label: "+ Add button";
+                            primary: true;
+                            clicked => {
+                                root.ed-filter = "";
+                                root.ed-confirm-delete = false;
+                                Logic.add-auto-group("");
+                                root.show-global-auto = true;
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 2px; }
+
+            // Traffic Fragmentation & Noise (Happ-style DPI bypass)
+            TwineSectionTitle { title: "Fragmentation & Noise"; }
+
+            TwineSection {
+                TwineToggleRow {
+                    label: "Enable fragmentation";
+                    description: "Splits TLS / TCP handshake packets (uses Xray tandem in Auto mode, or native TLS fragment in sing-box).";
+                    checked: AppData.settings-frag-enabled;
+                    toggled(v) => { Logic.set-fragment-enabled(v); }
+                }
+
+                TwineCollapse {
+                    open: AppData.settings-frag-enabled;
+                    slide-offset: 4px;
+
+                    TwineSelectRow {
+                        label: "Fragment packets";
+                        options: ["1-3", "tlshello", "1-2", "1-5"];
+                        current-index: AppData.settings-frag-packets-idx;
+                        selected(i) => { Logic.set-fragment-packets(i); }
+                    }
+
+                    TwineActionRow {
+                        label: "Fragment length (min-max)";
+
+                        TwineTextField {
+                            width: 176px;
+                            mono: true;
+                            show-clear-button: false;
+                            placeholder: "50-100";
+                            text <=> root.frag-len-draft;
+                            accepted(_) => {
+                                Logic.save-fragment-params(root.frag-len-draft, root.frag-int-draft, root.frag-split-draft);
+                            }
+                        }
+                    }
+
+                    TwineActionRow {
+                        label: "Fragment interval (min-max, ms)";
+
+                        TwineTextField {
+                            width: 176px;
+                            mono: true;
+                            show-clear-button: false;
+                            placeholder: "10-20";
+                            text <=> root.frag-int-draft;
+                            accepted(_) => {
+                                Logic.save-fragment-params(root.frag-len-draft, root.frag-int-draft, root.frag-split-draft);
+                            }
+                        }
+                    }
+
+                    TwineActionRow {
+                        label: "Max fragment split (min-max)";
+
+                        TwineTextField {
+                            width: 108px;
+                            mono: true;
+                            show-clear-button: false;
+                            placeholder: "100-200";
+                            text <=> root.frag-split-draft;
+                            accepted(_) => {
+                                Logic.save-fragment-params(root.frag-len-draft, root.frag-int-draft, root.frag-split-draft);
+                            }
+                        }
+
+                        TwineButton {
+                            width: 60px;
+                            label: "Apply";
+                            primary: true;
+                            clicked => {
+                                Logic.save-fragment-params(root.frag-len-draft, root.frag-int-draft, root.frag-split-draft);
+                            }
+                        }
+                    }
+                }
+
+                TwineToggleRow {
+                    label: "Enable noise";
+                    description: "Sends decoy UDP noise packets before handshake (Auto engages Xray tandem).";
+                    checked: AppData.settings-noise-enabled;
+                    show-divider: AppData.settings-noise-enabled;
+                    toggled(v) => { Logic.set-noise-enabled(v); }
+                }
+
+                TwineCollapse {
+                    open: AppData.settings-noise-enabled;
+                    slide-offset: 4px;
+
+                    TwineSelectRow {
+                        label: "Noise type";
+                        options: ["rand", "str", "base64", "hex"];
+                        current-index: AppData.settings-noise-type-idx;
+                        selected(i) => { Logic.set-noise-type(i); }
+                    }
+
+                    TwineActionRow {
+                        label: "Noise packet (size / payload)";
+
+                        TwineTextField {
+                            width: 176px;
+                            mono: true;
+                            show-clear-button: false;
+                            placeholder: "10-20";
+                            text <=> root.noise-pkt-draft;
+                            accepted(_) => {
+                                Logic.save-noise-params(root.noise-pkt-draft, root.noise-delay-draft);
+                            }
+                        }
+                    }
+
+                    TwineActionRow {
+                        label: "Noise delay (min-max, ms)";
+
+                        TwineTextField {
+                            width: 176px;
+                            mono: true;
+                            show-clear-button: false;
+                            placeholder: "10-16";
+                            text <=> root.noise-delay-draft;
+                            accepted(_) => {
+                                Logic.save-noise-params(root.noise-pkt-draft, root.noise-delay-draft);
+                            }
+                        }
+                    }
+
+                    TwineSelectRow {
+                        label: "Apply noise to";
+                        options: ["ip", "ipv4", "ipv6"];
+                        current-index: AppData.settings-noise-apply-idx;
+                        selected(i) => { Logic.set-noise-apply(i); }
+                    }
+
+                    TwineActionRow {
+                        label: "Save noise parameters";
+                        show-divider: false;
+
+                        TwineButton {
+                            width: 60px;
+                            label: "Apply";
+                            primary: true;
+                            clicked => {
+                                Logic.save-noise-params(root.noise-pkt-draft, root.noise-delay-draft);
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 2px; }
+
+            // Default Ping & Speed Test settings (inherited by subscriptions)
+            TwineSectionTitle { title: "Ping & Speed Test (Default)"; }
+
+            TwineSection {
+                TwineSelectRow {
+                    label: "Ping type";
+                    options: ["via Proxy GET", "via Proxy HEAD", "TCP", "ICMP"];
+                    current-index: AppData.settings-ping-type-idx;
+                    selected(i) => {
+                        Logic.save-ping-defaults(
+                            i,
+                            AppData.settings-ping-mode-idx,
+                            root.ping-url-draft,
+                            root.ping-conc-draft,
+                            AppData.settings-speed-provider-idx,
+                            AppData.settings-speed-with-ping,
+                        );
+                    }
+                }
+
+                TwineSelectRow {
+                    label: "Proxy ping mode";
+                    description: "keepalive reuses TLS session; double uses Connection: close (best of 2).";
+                    options: ["keepalive", "double"];
+                    current-index: AppData.settings-ping-mode-idx;
+                    selected(i) => {
+                        Logic.save-ping-defaults(
+                            AppData.settings-ping-type-idx,
+                            i,
+                            root.ping-url-draft,
+                            root.ping-conc-draft,
+                            AppData.settings-speed-provider-idx,
+                            AppData.settings-speed-with-ping,
+                        );
+                    }
+                }
+
+                TwineActionRow {
+                    label: "Test URL (via Proxy)";
+
+                    TwineTextField {
+                        width: 280px;
+                        mono: true;
+                        show-clear-button: false;
+                        placeholder: "https://www.gstatic.com/generate_204";
+                        text <=> root.ping-url-draft;
+                        accepted(_) => {
+                            Logic.save-ping-defaults(
+                                AppData.settings-ping-type-idx,
+                                AppData.settings-ping-mode-idx,
+                                root.ping-url-draft,
+                                root.ping-conc-draft,
+                                AppData.settings-speed-provider-idx,
+                                AppData.settings-speed-with-ping,
+                            );
+                        }
+                    }
+
+                    TwineButton {
+                        width: 60px;
+                        label: "Apply";
+                        primary: true;
+                        clicked => {
+                            Logic.save-ping-defaults(
+                                AppData.settings-ping-type-idx,
+                                AppData.settings-ping-mode-idx,
+                                root.ping-url-draft,
+                                root.ping-conc-draft,
+                                AppData.settings-speed-provider-idx,
+                                AppData.settings-speed-with-ping,
+                            );
+                        }
+                    }
+                }
+
+                TwineActionRow {
+                    label: "Concurrent servers";
+                    description: "Range 1–64 (up to 15 in parallel via Proxy).";
+
+                    TwineTextField {
+                        width: 108px;
+                        mono: true;
+                        show-clear-button: false;
+                        placeholder: "10";
+                        text <=> root.ping-conc-draft;
+                        accepted(_) => {
+                            Logic.save-ping-defaults(
+                                AppData.settings-ping-type-idx,
+                                AppData.settings-ping-mode-idx,
+                                root.ping-url-draft,
+                                root.ping-conc-draft,
+                                AppData.settings-speed-provider-idx,
+                                AppData.settings-speed-with-ping,
+                            );
+                        }
+                    }
+
+                    TwineButton {
+                        width: 60px;
+                        label: "Apply";
+                        primary: true;
+                        clicked => {
+                            Logic.save-ping-defaults(
+                                AppData.settings-ping-type-idx,
+                                AppData.settings-ping-mode-idx,
+                                root.ping-url-draft,
+                                root.ping-conc-draft,
+                                AppData.settings-speed-provider-idx,
+                                AppData.settings-speed-with-ping,
+                            );
+                        }
+                    }
+                }
+
+                TwineSelectRow {
+                    label: "Speed test provider";
+                    options: ["Cloudflare (5 MB)", "Cloudflare (10 MB)", "CacheFly (10 MB)", "Speedtest (Ookla)"];
+                    current-index: AppData.settings-speed-provider-idx;
+                    selected(i) => {
+                        Logic.save-ping-defaults(
+                            AppData.settings-ping-type-idx,
+                            AppData.settings-ping-mode-idx,
+                            root.ping-url-draft,
+                            root.ping-conc-draft,
+                            i,
+                            AppData.settings-speed-with-ping,
+                        );
+                    }
+                }
+
+                TwineToggleRow {
+                    label: "Also ping during speed test";
+                    checked: AppData.settings-speed-with-ping;
+                    show-divider: false;
+                    toggled(v) => {
+                        Logic.save-ping-defaults(
+                            AppData.settings-ping-type-idx,
+                            AppData.settings-ping-mode-idx,
+                            root.ping-url-draft,
+                            root.ping-conc-draft,
+                            AppData.settings-speed-provider-idx,
+                            v,
+                        );
+                    }
+                }
+            }
+
+            Rectangle { height: 2px; }
+
+            // Network Cleanup (safe trace scan & reset)
+            TwineSectionTitle { title: "Network Cleanup"; }
+
+            TwineSection {
+                TwineActionRow {
+                    label: "Clean proxy & network traces";
+                    description: "Stops Twine orphans/TUN, resets WinINet/PAC proxy, user proxy env vars, DNS cache, and WinHTTP.";
+                    show-divider: AppData.cleanup-status != "" || AppData.cleanup-findings.length > 0 || AppData.cleanup-external-notes.length > 0;
+
+                    TwineButton {
+                        label: "Scan";
+                        disabled: AppData.cleanup-busy;
+                        clicked => { Logic.scan-network-traces(); }
+                    }
+
+                    TwineButton {
+                        label: AppData.cleanup-busy ? "Cleaning..." : "Clean traces";
+                        danger: true;
+                        loading: AppData.cleanup-busy;
+                        disabled: AppData.cleanup-busy;
+                        clicked => { Logic.clean-network-traces(); }
+                    }
+                }
+
+                TwineCollapse {
+                    open: AppData.cleanup-status != "" || AppData.cleanup-findings.length > 0 || AppData.cleanup-external-notes.length > 0;
+                    slide-offset: 4px;
+
+                    if AppData.cleanup-status != "" : Rectangle {
+                        background: Theme.bg-sidebar;
+
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            padding-top: 7px;
+                            padding-bottom: 7px;
+
+                            Text {
+                                text: AppData.cleanup-status;
+                                font-size: 11.5px;
+                                color: Theme.accent;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                    }
+
+                    for line in AppData.cleanup-findings : Rectangle {
+                        background: Theme.bg-sidebar;
+
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            padding-top: 4px;
+                            padding-bottom: 4px;
+
+                            Text {
+                                text: "• \{line}";
+                                font-size: 11.5px;
+                                color: Theme.text-primary;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                    }
+
+                    for note in AppData.cleanup-external-notes : Rectangle {
+                        background: Theme.bg-sidebar;
+
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            padding-top: 4px;
+                            padding-bottom: 6px;
+
+                            Text {
+                                text: "ℹ \{note}";
+                                font-size: 11px;
+                                color: Theme.text-muted;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                            }
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 2px; }
+
+            // Reset (right above Runtime & Zero SSD Wear info)
+            TwineSectionTitle { title: "Reset"; }
+
+            TwineSection {
+                TwineActionRow {
+                    label: "Reset settings (keep data)";
+                    description: root.confirm-reset-settings
+                        ? "Confirm to reset preferences to defaults while keeping subscriptions and routing profiles."
+                        : "Restores theme, DNS, ping, and toggles to defaults without deleting user data.";
+
+                    if root.confirm-reset-settings : TwineButton {
+                        label: "Cancel";
+                        clicked => { root.confirm-reset-settings = false; }
+                    }
+
+                    if root.confirm-reset-settings : TwineButton {
+                        label: "Confirm";
+                        primary: true;
+                        clicked => {
+                            root.confirm-reset-settings = false;
+                            Logic.reset-settings-keep-data();
+                        }
+                    }
+
+                    if !root.confirm-reset-settings : TwineButton {
+                        width: 120px;
+                        label: "Reset settings";
+                        clicked => {
+                            root.confirm-factory-reset = false;
+                            root.confirm-reset-settings = true;
+                        }
+                    }
+                }
+
+                TwineActionRow {
+                    label: "Factory reset";
+                    description: root.confirm-factory-reset
+                        ? "Warning: permanently deletes all subscriptions, servers, routing profiles, and settings."
+                        : "Completely resets Twine to a clean initial state.";
+                    show-divider: false;
+
+                    if root.confirm-factory-reset : TwineButton {
+                        label: "Cancel";
+                        clicked => { root.confirm-factory-reset = false; }
+                    }
+
+                    if root.confirm-factory-reset : TwineButton {
+                        label: "Confirm wipe";
+                        danger: true;
+                        clicked => {
+                            root.confirm-factory-reset = false;
+                            Logic.factory-reset-all();
+                        }
+                    }
+
+                    if !root.confirm-factory-reset : TwineButton {
+                        width: 120px;
+                        label: "Factory reset";
+                        danger: true;
+                        clicked => {
+                            root.confirm-reset-settings = false;
+                            root.confirm-factory-reset = true;
+                        }
+                    }
+                }
+            }
+
+            Rectangle { height: 2px; }
+
+            // About & Storage
+            TwineSectionTitle { title: "Runtime & Zero SSD Wear"; }
+
+            TwineSection {
+                TwineInfoRow {
+                    label: "Core versions";
+                    value: AppData.cores-version;
+                    mono: true;
+                }
+
+                TwineInfoRow {
+                    label: "Storage policy";
+                    value: "cache_file: off  ·  RAM logs  ·  stdin";
+                    mono: true;
+                }
+
+                TwineActionRow {
+                    label: "Updates";
+                    description: AppData.update-status != "" ? AppData.update-status : "Twine v0.1.0";
+                    description-accent: AppData.update-available-url != "";
+
+                    if AppData.update-available-url != "" : TwineButton {
+                        label: "Open release";
+                        primary: true;
+                        clicked => { Logic.open-update-url(); }
+                    }
+
+                    TwineButton {
+                        label: "Check";
+                        clicked => { Logic.check-updates(); }
+                    }
+                }
+
+                TwineNavRow {
+                    label: "Raw JSON Inspector";
+                    status: "Developer";
+                    show-divider: false;
+                    clicked => {
+                        Logic.refresh-raw-preview();
+                        root.show-raw-json = true;
+                    }
+                }
+            }
+        }
+    }
+    }
+    }
+}

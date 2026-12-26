@@ -1,0 +1,3006 @@
+import { ListView, ScrollView, Palette } from "std-widgets.slint";
+import { Theme } from "theme.slint";
+import {
+    AppData, Logic, NodeItem, NoticeItem, SubGroup, SubEditItem, RoutingProfileRow, LogItem,
+    RuleItem, RuleEntryItem, RuleSuggestionItem, ProcessItem, AssetItem, ConnectionItem, TrafficBar,
+    AutoSelectBtnItem, AutoSelectBtnRow, AutoSelectRowItem, PoolServerItem,
+    SelectOverlay, EntryTypeOverlay, NodeEditForm,
+} from "globals.slint";
+import { TrayApp, TrayNodeItem, TrayProfileItem } from "tray.slint";
+import { RoutingView } from "views/routing.slint";
+import { ConnectionsView } from "views/connections.slint";
+import { SettingsView } from "views/settings.slint";
+import { SubscriptionsView } from "views/subscriptions.slint";
+import { NodeEditorDialog } from "views/node_editor.slint";
+import { SubEditorDialog } from "views/sub_editor.slint";
+import {
+    TwineSection, TwineSpinner, TwineActivityBar,
+    TwineMenuRow, TwineAutoSelectStrip, AutoSelectIconGlyph,
+    TwineModalOverlay, TwineCollapse, TwineAnimatedPage, TwineSegTrack,
+} from "components.slint";
+
+export {
+    Theme, AppData, Logic, NodeItem, NoticeItem, SubGroup, SubEditItem, RoutingProfileRow,
+    LogItem, RuleItem, RuleEntryItem, RuleSuggestionItem, ProcessItem, AssetItem, ConnectionItem,
+    TrafficBar, TrayApp, TrayNodeItem, TrayProfileItem, AutoSelectBtnItem, AutoSelectBtnRow, AutoSelectRowItem,
+    PoolServerItem, SelectOverlay, EntryTypeOverlay, NodeEditForm,
+}
+
+component RailIcon inherits Rectangle {
+    in property <image> icon;
+    in property <bool> active;
+    callback clicked();
+
+    width: 34px;
+    height: 34px;
+    border-radius: 8px;
+    background: active
+        ? Theme.accent-soft
+        : (touch.pressed ? Theme.bg-row-selected : (touch.has-hover ? Theme.bg-card : transparent));
+
+    animate background { duration: 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    Image {
+        source: root.icon;
+        width: 17px;
+        height: 17px;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        colorize: active ? Theme.accent : (touch.has-hover ? Theme.text-primary : Theme.text-muted);
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component SegThumb inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    in property <bool> show-active-bg: true;
+    callback clicked();
+
+    height: 24px;
+    border-radius: 5px;
+    background: (root.show-active-bg && root.active)
+        ? Theme.ctrl-active-bg
+        : (touch.pressed && !root.active
+            ? Theme.bg-row-selected
+            : (touch.has-hover && !root.active
+                ? (Theme.dark-mode ? #ffffff0d : #0000000a)
+                : transparent));
+    horizontal-stretch: 1;
+
+    animate background { duration: Theme.reduce-motion ? 0ms : 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        font-size: 11.5px;
+        font-weight: active ? 600 : 500;
+        color: active ? Theme.ctrl-active-fg : (touch.has-hover ? Theme.text-primary : Theme.text-secondary);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+
+        animate color { duration: Theme.reduce-motion ? 0ms : 180ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component SubtleIconBtn inherits Rectangle {
+    in property <image> icon;
+    in property <bool> active: false;
+    in property <length> size: 28px;
+    in property <length> icon-size: 14px;
+    callback clicked();
+
+    width: root.size;
+    height: root.size;
+    border-radius: 6px;
+    background: active
+        ? Theme.accent-soft
+        : (touch.pressed ? Theme.bg-row-selected : (touch.has-hover ? Theme.bg-card-hover : transparent));
+
+    animate background { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    Image {
+        source: root.icon;
+        width: root.icon-size;
+        height: root.icon-size;
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        colorize: active ? Theme.accent : (touch.has-hover ? Theme.text-primary : Theme.text-secondary);
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component CleanTextField inherits Rectangle {
+    in-out property <string> text;
+    in property <string> placeholder;
+    in property <bool> show-search-icon: false;
+    callback edited(string);
+    callback accepted(string);
+
+    height: 34px;
+    border-radius: 7px;
+    background: Theme.bg-input;
+    border-width: 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.border-subtle;
+
+    animate border-color { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 8px;
+        spacing: 8px;
+
+        if root.show-search-icon : Image {
+            source: @image-url("icons/search.svg");
+            width: 14px;
+            height: 14px;
+            y: (parent.height - self.height) / 2;
+            colorize: Theme.text-muted;
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+
+            if root.text == "" : Text {
+                text: root.placeholder;
+                font-size: 12.5px;
+                color: Theme.text-muted;
+                vertical-alignment: center;
+                x: 0px;
+                width: parent.width;
+                height: parent.height;
+                overflow: elide;
+            }
+
+            input := TextInput {
+                text <=> root.text;
+                font-size: 12.5px;
+                color: Theme.text-primary;
+                vertical-alignment: center;
+                single-line: true;
+                width: parent.width;
+                height: parent.height;
+                edited => { root.edited(self.text); }
+                accepted => { root.accepted(self.text); }
+            }
+        }
+
+        if root.text != "" : Rectangle {
+            width: 22px;
+            height: 22px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: clr-in.has-hover ? Theme.bg-card-hover : transparent;
+
+            Image {
+                source: @image-url("icons/close.svg");
+                width: 12px;
+                height: 12px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                colorize: Theme.text-muted;
+            }
+
+            clr-in := TouchArea {
+                mouse-cursor: pointer;
+                clicked => {
+                    root.text = "";
+                    root.edited("");
+                }
+            }
+        }
+    }
+}
+
+component EngineMenuRow inherits Rectangle {
+    in property <string> label;
+    in property <string> hint;
+    in property <color> dot-color;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 46px;
+    border-radius: 6px;
+    background: touch.has-hover ? Theme.bg-card-hover : transparent;
+
+    animate background { duration: 130ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    HorizontalLayout {
+        padding-left: 10px;
+        padding-right: 10px;
+        spacing: 9px;
+
+        Rectangle {
+            width: 7px;
+            height: 7px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 3.5px;
+            background: root.dot-color;
+        }
+
+        VerticalLayout {
+            alignment: center;
+            spacing: 1px;
+            horizontal-stretch: 1;
+
+            Text {
+                text: root.label;
+                font-size: 12.5px;
+                font-weight: root.selected ? 600 : 500;
+                color: Theme.text-primary;
+            }
+
+            Text {
+                text: root.hint;
+                font-size: 10.5px;
+                color: Theme.text-muted;
+            }
+        }
+
+        if root.selected : Image {
+            source: @image-url("icons/check.svg");
+            width: 14px;
+            height: 14px;
+            y: (parent.height - self.height) / 2;
+            colorize: Theme.accent;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component EntryTypeBadge inherits Rectangle {
+    in property <string> kind;
+
+    height: 20px;
+    border-radius: 4px;
+    background: (root.kind == "process" || root.kind == "path")
+        ? Theme.accent-soft
+        : ((root.kind == "ip/cidr" || root.kind == "ruleset" || root.kind == "geoip" || root.kind == "geosite")
+            ? Theme.warning-soft
+            : Theme.ctrl-active-bg);
+
+    HorizontalLayout {
+        padding-left: 7px;
+        padding-right: 7px;
+
+        Text {
+            text: root.kind;
+            font-size: 10.5px;
+            font-family: "Consolas";
+            font-weight: 600;
+            color: (root.kind == "process" || root.kind == "path")
+                ? Theme.accent
+                : ((root.kind == "ip/cidr" || root.kind == "ruleset" || root.kind == "geoip" || root.kind == "geosite")
+                    ? Theme.warning
+                    : Theme.ctrl-active-fg);
+            vertical-alignment: center;
+        }
+    }
+}
+
+component EntryTypeMenuItem inherits Rectangle {
+    in property <string> kind;
+    in property <string> desc;
+    in property <bool> selected;
+    callback clicked();
+
+    height: 36px;
+    border-radius: 5px;
+    background: opt-touch.has-hover
+        ? Theme.bg-card-hover
+        : (root.selected ? Theme.bg-row-selected : transparent);
+
+    animate background { duration: 120ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        spacing: 9px;
+
+        VerticalLayout {
+            alignment: center;
+            horizontal-stretch: 0;
+            EntryTypeBadge { kind: root.kind; }
+        }
+
+        Text {
+            text: root.desc;
+            font-size: 11.5px;
+            color: root.selected ? Theme.text-primary : Theme.text-secondary;
+            horizontal-stretch: 1;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        if root.selected : Image {
+            source: @image-url("icons/check.svg");
+            width: 12px;
+            height: 12px;
+            y: (parent.height - self.height) / 2;
+            colorize: Theme.accent;
+        }
+    }
+
+    opt-touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component AppWindow inherits Window {
+    title: "Twine";
+    icon: @image-url("../assets/twine-icon-256.png");
+    default-font-family: "Segoe UI";
+    preferred-width: 980px;
+    preferred-height: 640px;
+    min-width: 740px;
+    min-height: 500px;
+    background: Theme.bg-canvas;
+    animate background { duration: 190ms; easing: ease-out; }
+
+    // 0 = Servers Split, 1 = Routing, 2 = Activity (Connections + Logs), 5 = Settings, 6 = Subscriptions
+    in-out property <int> active-tab: 0;
+    in-out property <int> routing-sub-page: 0;
+    in-out property <int> sub-sub-page: 0;
+    in-out property <int> activity-sub-tab: 0;
+    in-out property <bool> settings-show-raw-json: false;
+    in-out property <bool> settings-show-global-auto: false;
+    in-out property <bool> window-revealed: true;
+    callback nav-changed(int, int);
+    callback nav-back();
+    callback nav-forward();
+
+    private property <string> import-text: "";
+    private property <string> search-text: "";
+    private property <bool> show-import-bar: false;
+    private property <bool> engine-menu-open: false;
+    private property <length> engine-anchor-x: 0px;
+    private property <length> engine-anchor-y: 0px;
+    private property <bool> sub-menu-open: false;
+    private property <string> sub-menu-group-id: "";
+    private property <string> sub-menu-group-title: "";
+    private property <bool> sub-menu-has-remote: false;
+    private property <bool> sub-menu-pinned: false;
+    private property <bool> sub-menu-probing: false;
+    private property <bool> sub-menu-speed-testing: false;
+    private property <length> sub-menu-anchor-x: 0px;
+    private property <length> sub-menu-anchor-y: 0px;
+    private property <bool> node-menu-open: false;
+    private property <string> node-menu-sub-id: "";
+    private property <string> node-menu-node-id: "";
+    private property <string> node-menu-name: "";
+    private property <string> node-menu-badge: "";
+    private property <string> node-menu-server: "";
+    private property <length> node-menu-anchor-x: 0px;
+    private property <length> node-menu-anchor-y: 0px;
+    private property <string> delete-confirm-id: "";
+    private property <string> delete-confirm-title: "";
+    private property <bool> delete-modal-open: false;
+    private property <int> prev-tab: 0;
+    private property <int> tab-dir: 1;
+
+    pure function tab-order(tab: int) -> int {
+        if (tab == 0) { return 0; }
+        if (tab == 6) { return 1; }
+        if (tab == 1) { return 2; }
+        if (tab == 2) { return 3; }
+        return 4;
+    }
+
+    function close-all-menus() {
+        root.engine-menu-open = false;
+        root.sub-menu-open = false;
+        root.node-menu-open = false;
+        SelectOverlay.open = false;
+        EntryTypeOverlay.open = false;
+    }
+
+    private property <bool> sync-dark-mode: Theme.dark-mode;
+    changed sync-dark-mode => {
+        Palette.color-scheme = Theme.dark-mode ? ColorScheme.dark : ColorScheme.light;
+    }
+    init => {
+        Palette.color-scheme = Theme.dark-mode ? ColorScheme.dark : ColorScheme.light;
+    }
+
+    changed active-tab => {
+        root.tab-dir = root.tab-order(root.active-tab) >= root.tab-order(root.prev-tab) ? 1 : -1;
+        root.prev-tab = root.active-tab;
+        root.close-all-menus();
+        root.nav-changed(
+            root.active-tab,
+            root.active-tab == 1 ? root.routing-sub-page
+                : (root.active-tab == 6 ? root.sub-sub-page
+                    : (root.active-tab == 2 ? root.activity-sub-tab
+                        : (root.active-tab == 5 ? (root.settings-show-raw-json ? 2 : (root.settings-show-global-auto ? 1 : 0)) : 0)))
+        );
+    }
+    changed settings-show-global-auto => {
+        root.close-all-menus();
+        if (root.active-tab == 5) {
+            root.nav-changed(5, root.settings-show-raw-json ? 2 : (root.settings-show-global-auto ? 1 : 0));
+        }
+    }
+    changed settings-show-raw-json => {
+        root.close-all-menus();
+        if (root.settings-show-raw-json) {
+            Logic.refresh-raw-preview();
+        }
+        if (root.active-tab == 5) {
+            root.nav-changed(5, root.settings-show-raw-json ? 2 : (root.settings-show-global-auto ? 1 : 0));
+        }
+    }
+    changed routing-sub-page => {
+        root.close-all-menus();
+        if (root.active-tab == 1) {
+            root.nav-changed(1, root.routing-sub-page);
+        }
+    }
+    changed sub-sub-page => {
+        root.close-all-menus();
+        if (root.active-tab == 6) {
+            root.nav-changed(6, root.sub-sub-page);
+        }
+    }
+    changed activity-sub-tab => {
+        root.close-all-menus();
+        if (root.active-tab == 2) {
+            root.nav-changed(2, root.activity-sub-tab);
+        }
+    }
+
+    forward-focus: main-focus;
+
+    private property <bool> any-modal-open: AppData.sub-editor-open || AppData.node-editor-open || root.delete-modal-open || AppData.qr-modal-open;
+
+    main-focus := FocusScope {
+        capture-key-pressed(ev) => {
+            // Escape: always dismiss top-most dropdown overlay BEFORE closing modal dialogs.
+            if (ev.text == Key.Escape) {
+                if (SelectOverlay.open || EntryTypeOverlay.open || root.engine-menu-open || root.sub-menu-open || root.node-menu-open) {
+                    root.close-all-menus();
+                    return accept;
+                }
+                if (AppData.sub-editor-open) {
+                    root.close-all-menus();
+                    Logic.close-sub-editor();
+                    return accept;
+                }
+                if (AppData.node-editor-open) {
+                    root.close-all-menus();
+                    Logic.close-node-editor();
+                    return accept;
+                }
+                if (root.delete-modal-open) {
+                    root.delete-modal-open = false;
+                    return accept;
+                }
+                if (AppData.qr-modal-open) {
+                    Logic.close-qr-modal();
+                    return accept;
+                }
+                if (root.active-tab == 5 && root.settings-show-raw-json) {
+                    root.settings-show-raw-json = false;
+                    return accept;
+                }
+                if (root.active-tab == 5 && root.settings-show-global-auto) {
+                    root.settings-show-global-auto = false;
+                    return accept;
+                }
+                if (root.active-tab == 6 && root.sub-sub-page > 0) {
+                    root.sub-sub-page = root.sub-sub-page >= 2 ? 1 : 0;
+                    return accept;
+                }
+                if (root.active-tab == 1 && root.routing-sub-page > 0) {
+                    root.routing-sub-page = (root.routing-sub-page == 1 || root.routing-sub-page == 4) ? 0 : 1;
+                    return accept;
+                }
+                return reject;
+            }
+            // Prevent global navigation/connect/refresh shortcuts from leaking behind open modals.
+            if (root.any-modal-open) {
+                return reject;
+            }
+            // Mouse-equivalent history navigation: Alt+Left / Alt+Right
+            if (ev.modifiers.alt && ev.text == Key.LeftArrow) {
+                root.nav-back();
+                return accept;
+            }
+            if (ev.modifiers.alt && ev.text == Key.RightArrow) {
+                root.nav-forward();
+                return accept;
+            }
+            // Tab switching: Ctrl+1..5 and Ctrl+, (Settings)
+            if (ev.modifiers.control && !ev.modifiers.alt && !ev.modifiers.shift) {
+                if (ev.text == "1") { root.active-tab = 0; return accept; }
+                if (ev.text == "2") { root.active-tab = 6; return accept; }
+                if (ev.text == "3") { root.active-tab = 1; return accept; }
+                if (ev.text == "4") { root.active-tab = 2; root.activity-sub-tab = 0; return accept; }
+                if (ev.text == "5") { root.active-tab = 2; root.activity-sub-tab = 1; return accept; }
+                if (ev.text == ",") { root.active-tab = 5; return accept; }
+            }
+            // Quick connect/disconnect: Ctrl+Shift+C (leaves Ctrl+C copy intact)
+            if (ev.modifiers.control && ev.modifiers.shift && (ev.text == "C" || ev.text == "c")) {
+                Logic.toggle-connect();
+                return accept;
+            }
+            // Context refresh: F5
+            if (ev.text == Key.F5) {
+                if (root.active-tab == 0) {
+                    Logic.refresh-subscription();
+                } else if (root.active-tab == 1) {
+                    Logic.refresh-processes("");
+                } else if (root.active-tab == 5 && root.settings-show-raw-json) {
+                    Logic.refresh-raw-preview();
+                }
+                return accept;
+            }
+            return reject;
+        }
+
+        // Soft entrance wrapper for startup, tray restore, and QR screen scan return
+        reveal-shell := Rectangle {
+            private property <float> prog: root.window-revealed ? 1.0 : 0.0;
+            states [
+                shown when root.window-revealed : {
+                    prog: 1.0;
+                    in { animate prog { duration: 170ms; easing: cubic-bezier(0.16, 1, 0.3, 1); } }
+                }
+            ]
+            x: 0px;
+            y: 6px * (1.0 - self.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
+            width: parent.width;
+            height: parent.height;
+            opacity: self.prog;
+
+        HorizontalLayout {
+            width: parent.width;
+            height: parent.height;
+
+        // Slim neutral icon rail with sliding accent indicator
+        Rectangle {
+            width: 50px;
+            background: Theme.bg-canvas;
+            animate background { duration: 190ms; easing: ease-out; }
+
+            // Sliding active tab indicator pill (locked directly to each icon row's actual y)
+            Rectangle {
+                x: 0px;
+                y: root.active-tab == 0 ? rail-0.y + (rail-0.height - self.height) / 2
+                    : (root.active-tab == 6 ? rail-6.y + (rail-6.height - self.height) / 2
+                        : (root.active-tab == 1 ? rail-1.y + (rail-1.height - self.height) / 2
+                            : (root.active-tab == 2 ? rail-2.y + (rail-2.height - self.height) / 2
+                                : rail-5.y + (rail-5.height - self.height) / 2)));
+                width: 3px;
+                height: 18px;
+                border-radius: 1.5px;
+                background: Theme.accent;
+
+                animate y { duration: Theme.reduce-motion ? 0ms : 210ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                animate background { duration: 180ms; easing: ease-out; }
+            }
+
+            VerticalLayout {
+                padding-top: 12px;
+                padding-bottom: 12px;
+                spacing: 6px;
+                alignment: start;
+
+                // Quiet status LED mark (pulses smoothly while connecting & visible)
+                Rectangle {
+                    height: 28px;
+                    Rectangle {
+                        width: 8px;
+                        height: 8px;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 4px;
+                        background: AppData.is-connected
+                            ? Theme.accent
+                            : (AppData.is-busy ? Theme.warning : Theme.text-muted);
+
+                        animate background { duration: 220ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                    }
+                    if AppData.is-busy && root.window-revealed && !Theme.reduce-motion : Rectangle {
+                        private property <float> t: mod(animation-tick(), 1100ms) / 1100ms;
+                        width: 8px + t * 14px;
+                        height: self.width;
+                        x: (parent.width - self.width) / 2;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: self.width / 2;
+                        background: transparent;
+                        border-width: 1.5px;
+                        border-color: Theme.warning;
+                        opacity: (1.0 - t) * 0.85;
+                    }
+                }
+
+                Rectangle { height: 6px; }
+
+                rail-0 := HorizontalLayout {
+                    alignment: center;
+                    RailIcon {
+                        icon: @image-url("icons/servers.svg");
+                        active: root.active-tab == 0;
+                        clicked => { root.active-tab = 0; }
+                    }
+                }
+                rail-6 := HorizontalLayout {
+                    alignment: center;
+                    RailIcon {
+                        icon: @image-url("icons/logs.svg");
+                        active: root.active-tab == 6;
+                        clicked => { root.active-tab = 6; }
+                    }
+                }
+                rail-1 := HorizontalLayout {
+                    alignment: center;
+                    RailIcon {
+                        icon: @image-url("icons/routing.svg");
+                        active: root.active-tab == 1;
+                        clicked => { root.active-tab = 1; }
+                    }
+                }
+                rail-2 := HorizontalLayout {
+                    alignment: center;
+                    RailIcon {
+                        icon: @image-url("icons/connections.svg");
+                        active: root.active-tab == 2;
+                        clicked => { root.active-tab = 2; }
+                    }
+                }
+
+                Rectangle { vertical-stretch: 1; }
+
+                rail-5 := HorizontalLayout {
+                    alignment: center;
+                    RailIcon {
+                        icon: @image-url("icons/settings.svg");
+                        active: root.active-tab == 5;
+                        clicked => { root.active-tab = 5; }
+                    }
+                }
+            }
+        }
+
+        // Hairline separator
+        Rectangle { width: 1px; background: Theme.border-subtle; }
+
+        // CONTENT STACK (persistent TwineAnimatedPage for directional tab transitions & preserved scroll)
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+
+        // TAB 0: FLUID SPLIT VIEW (COLLAPSIBLE SUBSCRIPTION CARDS + HALO POWER CONSOLE)
+        TwineAnimatedPage {
+            active: root.active-tab == 0;
+            enter-y: root.tab-dir * 12px;
+            width: parent.width;
+            height: parent.height;
+
+        HorizontalLayout {
+            width: parent.width;
+            height: parent.height;
+
+            // Left fluid column: Subscriptions & collapsible server cards
+            Rectangle {
+                horizontal-stretch: 4;
+                min-width: 274px;
+                max-width: 416px;
+                background: Theme.bg-sidebar;
+                animate background { duration: 190ms; easing: ease-out; }
+
+                VerticalLayout {
+                    padding-left: 14px;
+                    padding-right: 4px;
+                    padding-top: 14px;
+                    padding-bottom: 0px;
+                    spacing: 0px;
+
+                    // Header row (inset on the right to align cleanly with cards, away from scrollbar gutter)
+                    HorizontalLayout {
+                        padding-right: 12px;
+                        spacing: 6px;
+
+                        Text {
+                            text: "Servers";
+                            font-size: 16px;
+                            font-weight: 600;
+                            color: Theme.text-primary;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        SubtleIconBtn {
+                            icon: @image-url("icons/plus.svg");
+                            active: root.show-import-bar;
+                            clicked => { root.show-import-bar = !root.show-import-bar; }
+                        }
+
+                        Rectangle {
+                            width: 28px;
+                            height: 28px;
+                            border-radius: 6px;
+                            background: AppData.is-probing
+                                ? Theme.accent-soft
+                                : (ping-touch.has-hover ? Theme.bg-card-hover : transparent);
+
+                            animate background { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                            if !AppData.is-probing : Image {
+                                source: @image-url("icons/gauge.svg");
+                                width: 16px;
+                                height: 16px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                colorize: ping-touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+
+                                animate colorize { duration: 140ms; easing: ease-out; }
+                            }
+
+                            if AppData.is-probing : TwineSpinner {
+                                running: true;
+                                size: 15px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                tint: Theme.accent;
+                            }
+
+                            ping-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    if (AppData.is-probing) {
+                                        Logic.cancel-probe();
+                                    } else {
+                                        Logic.probe-url-all();
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Collapsible import bar (animated TwineCollapse with internal padding)
+                    TwineCollapse {
+                        open: root.show-import-bar || AppData.sub-groups.length == 0;
+
+                        HorizontalLayout {
+                            padding-top: 10px;
+                            padding-right: 12px;
+                            spacing: 6px;
+
+                            CleanTextField {
+                                horizontal-stretch: 1;
+                                placeholder: "Subscription URL or proxy URI...";
+                                text <=> root.import-text;
+                                accepted(t) => {
+                                    Logic.import-input(t);
+                                    root.import-text = "";
+                                    root.show-import-bar = false;
+                                }
+                            }
+
+                            Rectangle {
+                                width: 56px;
+                                height: 34px;
+                                border-radius: 7px;
+                                background: add-sub-touch.has-hover ? Theme.accent-hover : Theme.accent;
+
+                                animate background { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                                Text {
+                                    text: "Add";
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Theme.accent-fg;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+
+                                add-sub-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => {
+                                        Logic.import-input(root.import-text);
+                                        root.import-text = "";
+                                        root.show-import-bar = false;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Clean single-border search field (hidden when there are no subscriptions yet)
+                    if AppData.sub-groups.length > 0 : HorizontalLayout {
+                        padding-top: 10px;
+                        padding-right: 12px;
+                        CleanTextField {
+                            horizontal-stretch: 1;
+                            show-search-icon: true;
+                            placeholder: "Search servers...";
+                            text <=> root.search-text;
+                            edited(t) => { Logic.set-nodes-filter(t); }
+                        }
+                    }
+
+                    // Live probing / speed-test activity pill (animated TwineCollapse)
+                    TwineCollapse {
+                        open: AppData.probe-status-text != "";
+
+                        HorizontalLayout {
+                            padding-top: 10px;
+                            padding-right: 12px;
+
+                            Rectangle {
+                                border-radius: 7px;
+                                background: Theme.bg-card;
+                                border-width: 1px;
+                                border-color: Theme.border-subtle;
+                                clip: true;
+
+                                VerticalLayout {
+                                    spacing: 0px;
+
+                                    HorizontalLayout {
+                                        padding-left: 10px;
+                                        padding-right: 10px;
+                                        padding-top: 7px;
+                                        padding-bottom: 7px;
+                                        spacing: 8px;
+
+                                        TwineSpinner {
+                                            running: AppData.probe-status-text != "";
+                                            size: 14px;
+                                            y: (parent.height - self.height) / 2;
+                                            tint: Theme.accent;
+                                        }
+
+                                        Text {
+                                            text: AppData.probe-status-text;
+                                            font-size: 11.5px;
+                                            font-weight: 500;
+                                            color: Theme.text-primary;
+                                            horizontal-stretch: 1;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+
+                                        Rectangle {
+                                            height: 22px;
+                                            y: (parent.height - self.height) / 2;
+                                            border-radius: 5px;
+                                            background: stop-probe-touch.has-hover ? Theme.danger : Theme.danger-soft;
+
+                                            animate background { duration: 120ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                                            HorizontalLayout {
+                                                padding-left: 7px;
+                                                padding-right: 8px;
+                                                spacing: 4px;
+                                                alignment: center;
+
+                                                Image {
+                                                    source: @image-url("icons/stop.svg");
+                                                    width: 9px;
+                                                    height: 9px;
+                                                    y: (parent.height - self.height) / 2;
+                                                    colorize: stop-probe-touch.has-hover ? #ffffff : Theme.danger;
+                                                }
+
+                                                Text {
+                                                    text: "Stop";
+                                                    font-size: 10.5px;
+                                                    font-weight: 600;
+                                                    color: stop-probe-touch.has-hover ? #ffffff : Theme.danger;
+                                                    vertical-alignment: center;
+                                                }
+                                            }
+
+                                            stop-probe-touch := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { Logic.cancel-probe(); }
+                                            }
+                                        }
+                                    }
+
+                                    TwineActivityBar {
+                                        active: AppData.probe-status-text != "";
+                                        progress: AppData.probe-progress;
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Compact error banner (animated TwineCollapse)
+                    TwineCollapse {
+                        open: AppData.error-banner != "";
+
+                        HorizontalLayout {
+                            padding-top: 10px;
+                            padding-right: 12px;
+                            Rectangle {
+                                border-radius: 7px;
+                                background: Theme.danger-soft;
+
+                                HorizontalLayout {
+                                    padding: 8px;
+                                    spacing: 6px;
+                                    Text {
+                                        text: AppData.error-banner;
+                                        font-size: 11.5px;
+                                        color: Theme.danger;
+                                        wrap: word-wrap;
+                                        horizontal-stretch: 1;
+                                    }
+                                    SubtleIconBtn {
+                                        icon: @image-url("icons/close.svg");
+                                        size: 22px;
+                                        icon-size: 12px;
+                                        clicked => { Logic.dismiss-error(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle { height: 10px; }
+
+                    // Empty state shown when there are no subscriptions yet
+                    if AppData.sub-groups.length == 0 : Rectangle {
+                        vertical-stretch: 1;
+
+                        VerticalLayout {
+                            padding-left: 14px;
+                            padding-right: 26px;
+                            alignment: center;
+                            spacing: 12px;
+
+                            HorizontalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    width: 52px;
+                                    height: 52px;
+                                    border-radius: 26px;
+                                    background: Theme.bg-card;
+                                    border-width: 1px;
+                                    border-color: Theme.border-subtle;
+
+                                    Image {
+                                        source: @image-url("icons/servers.svg");
+                                        width: 24px;
+                                        height: 24px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        colorize: Theme.text-secondary;
+                                    }
+                                }
+                            }
+
+                            VerticalLayout {
+                                spacing: 4px;
+
+                                Text {
+                                    text: "Add your first subscription";
+                                    font-size: 14px;
+                                    font-weight: 600;
+                                    color: Theme.text-primary;
+                                    horizontal-alignment: center;
+                                }
+
+                                Text {
+                                    text: "Paste a subscription URL or proxy URI from the clipboard, or scan a QR code from your screen.";
+                                    font-size: 11.5px;
+                                    color: Theme.text-muted;
+                                    horizontal-alignment: center;
+                                    wrap: word-wrap;
+                                }
+                            }
+
+                            Rectangle { height: 2px; }
+
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 8px;
+
+                                Rectangle {
+                                    height: 34px;
+                                    min-width: 108px;
+                                    border-radius: 7px;
+                                    background: paste-touch.has-hover ? Theme.accent-hover : Theme.accent;
+
+                                    animate background { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        spacing: 6px;
+                                        alignment: center;
+
+                                        Image {
+                                            source: @image-url("icons/paste.svg");
+                                            width: 14px;
+                                            height: 14px;
+                                            y: (parent.height - self.height) / 2;
+                                            colorize: Theme.accent-fg;
+                                        }
+
+                                        Text {
+                                            text: "Paste";
+                                            font-size: 12px;
+                                            font-weight: 600;
+                                            color: Theme.accent-fg;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    paste-touch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { Logic.paste-import(); }
+                                    }
+                                }
+
+                                Rectangle {
+                                    height: 34px;
+                                    min-width: 108px;
+                                    border-radius: 7px;
+                                    background: qr-empty-touch.has-hover ? Theme.bg-card-hover : Theme.bg-card;
+                                    border-width: 1px;
+                                    border-color: qr-empty-touch.has-hover ? Theme.border-strong : Theme.border-subtle;
+
+                                    animate background { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                                    animate border-color { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                                    HorizontalLayout {
+                                        padding-left: 12px;
+                                        padding-right: 12px;
+                                        spacing: 6px;
+                                        alignment: center;
+
+                                        if !AppData.is-scanning-qr : Image {
+                                            source: @image-url("icons/qr.svg");
+                                            width: 14px;
+                                            height: 14px;
+                                            y: (parent.height - self.height) / 2;
+                                            colorize: Theme.text-primary;
+                                        }
+
+                                        if AppData.is-scanning-qr : TwineSpinner {
+                                            running: true;
+                                            size: 14px;
+                                            y: (parent.height - self.height) / 2;
+                                            tint: Theme.accent;
+                                        }
+
+                                        Text {
+                                            text: AppData.is-scanning-qr ? "Scanning..." : "Scan QR";
+                                            font-size: 12px;
+                                            font-weight: 500;
+                                            color: Theme.text-primary;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    qr-empty-touch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        enabled: !AppData.is-scanning-qr;
+                                        clicked => { Logic.import-qr-screen(); }
+                                    }
+                                }
+                            }
+
+                            if AppData.sub-notice != "" : Text {
+                                text: AppData.sub-notice;
+                                font-size: 11.5px;
+                                color: Theme.warning;
+                                horizontal-alignment: center;
+                                wrap: word-wrap;
+                            }
+                        }
+                    }
+
+                    // Scrollable collapsible subscription cards with slim floating overlay scrollbar
+                    if AppData.sub-groups.length > 0 : Rectangle {
+                        vertical-stretch: 1;
+                        clip: true;
+
+                        sub-scroll := ScrollView {
+                            width: parent.width;
+                            height: parent.height;
+                            horizontal-scrollbar-policy: ScrollBarPolicy.always-off;
+                            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                            content-width: self.visible-width;
+
+                            VerticalLayout {
+                                padding-right: 12px;
+                                padding-bottom: 12px;
+                                spacing: 10px;
+                                alignment: start;
+
+                            // Optional Global Auto-Select button strip above all subscriptions
+                            if AppData.global-auto-enabled && AppData.global-auto-rows.length > 0 : Rectangle {
+                                border-radius: 10px;
+                                background: Theme.bg-card;
+                                border-width: 1px;
+                                border-color: AppData.active-auto-icon >= 0
+                                    ? (AppData.is-connected ? Theme.accent : Theme.border-subtle)
+                                    : Theme.border-subtle;
+                                clip: true;
+
+                                animate border-color { duration: 180ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                                TwineAutoSelectStrip {
+                                    rows: AppData.global-auto-rows;
+                                    connected: AppData.is-connected;
+                                    item-clicked(id) => { Logic.select-node(id); }
+                                }
+                            }
+
+                            for group in AppData.sub-groups : Rectangle {
+                                border-radius: 10px;
+                                background: Theme.bg-card;
+                                border-width: 1px;
+                                border-color: Theme.border-subtle;
+                                clip: true;
+
+                                VerticalLayout {
+                                    spacing: 0px;
+
+                                    // Collapsible Subscription Card Header
+                                    Rectangle {
+                                        height: 54px;
+                                        background: hdr-touch.has-hover ? Theme.bg-card-hover : transparent;
+
+                                        animate background { duration: 100ms; }
+
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 8px;
+                                            spacing: 8px;
+
+                                            // Clickable title + chevron area toggles collapse
+                                            Rectangle {
+                                                horizontal-stretch: 1;
+                                                background: transparent;
+
+                                                HorizontalLayout {
+                                                    spacing: 8px;
+
+                                                    Image {
+                                                        source: @image-url("icons/chevron-right.svg");
+                                                        width: 14px;
+                                                        height: 14px;
+                                                        y: (parent.height - self.height) / 2;
+                                                        colorize: Theme.text-secondary;
+                                                        transform-rotation: group.collapsed ? 0deg : 90deg;
+
+                                                        animate transform-rotation { duration: 200ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                                                    }
+
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        spacing: 2px;
+                                                        horizontal-stretch: 1;
+
+                                                        HorizontalLayout {
+                                                            spacing: 6px;
+
+                                                            Text {
+                                                                text: group.title;
+                                                                font-size: 13.5px;
+                                                                font-weight: 600;
+                                                                color: Theme.text-primary;
+                                                                overflow: elide;
+                                                            }
+
+                                                            if group.pinned : Rectangle {
+                                                                height: 16px;
+                                                                y: (parent.height - self.height) / 2;
+                                                                border-radius: 4px;
+                                                                background: Theme.accent-soft;
+
+                                                                HorizontalLayout {
+                                                                    padding-left: 5px;
+                                                                    padding-right: 5px;
+                                                                    Text {
+                                                                        text: "PIN";
+                                                                        font-size: 9px;
+                                                                        font-weight: 700;
+                                                                        color: Theme.accent;
+                                                                        vertical-alignment: center;
+                                                                    }
+                                                                }
+                                                            }
+                                                        }
+
+                                                        Text {
+                                                            text: group.meta-line;
+                                                            font-size: 11px;
+                                                            font-weight: (group.refreshing || group.probing || group.speed-testing) ? 500 : 400;
+                                                            color: (group.refreshing || group.probing || group.speed-testing)
+                                                                ? Theme.accent
+                                                                : Theme.text-muted;
+                                                            overflow: elide;
+
+                                                            animate color { duration: 150ms; easing: ease-out; }
+                                                        }
+                                                    }
+                                                }
+
+                                                hdr-touch := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { Logic.toggle-sub-collapsed(group.id); }
+                                                    pointer-event(ev) => {
+                                                        if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) {
+                                                            root.close-all-menus();
+                                                            root.sub-menu-group-id = group.id;
+                                                            root.sub-menu-group-title = group.title;
+                                                            root.sub-menu-has-remote = group.has-remote;
+                                                            root.sub-menu-pinned = group.pinned;
+                                                            root.sub-menu-probing = group.probing;
+                                                            root.sub-menu-speed-testing = group.speed-testing;
+                                                            root.sub-menu-anchor-x = self.absolute-position.x + self.mouse-x + 192px;
+                                                            root.sub-menu-anchor-y = self.absolute-position.y + self.mouse-y;
+                                                            root.sub-menu-open = true;
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            // Ping ONLY this subscription's servers (animated spinner while probing/speed-testing)
+                                            Rectangle {
+                                                width: 26px;
+                                                height: 26px;
+                                                border-radius: 6px;
+                                                background: (group.probing || group.speed-testing)
+                                                    ? Theme.accent-soft
+                                                    : (ping-sub-touch.has-hover ? Theme.bg-card-hover : transparent);
+
+                                                animate background { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                                                if !(group.probing || group.speed-testing) : Image {
+                                                    source: @image-url("icons/gauge.svg");
+                                                    width: 13px;
+                                                    height: 13px;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                    colorize: ping-sub-touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+                                                }
+
+                                                if group.probing || group.speed-testing : TwineSpinner {
+                                                    running: true;
+                                                    size: 14px;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                    tint: Theme.accent;
+                                                }
+
+                                                ping-sub-touch := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => {
+                                                        if (group.probing || group.speed-testing) {
+                                                            Logic.cancel-probe();
+                                                        } else {
+                                                            Logic.probe-sub-by-id(group.id);
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            if group.has-remote : Rectangle {
+                                                width: 26px;
+                                                height: 26px;
+                                                border-radius: 6px;
+                                                background: group.refreshing
+                                                    ? Theme.accent-soft
+                                                    : (ref-touch.has-hover ? Theme.bg-card-hover : transparent);
+
+                                                animate background { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                                                if !group.refreshing : Image {
+                                                    source: @image-url("icons/refresh.svg");
+                                                    width: 13px;
+                                                    height: 13px;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                    colorize: ref-touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+                                                }
+
+                                                if group.refreshing : TwineSpinner {
+                                                    running: true;
+                                                    size: 14px;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                    tint: Theme.accent;
+                                                }
+
+                                                ref-touch := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    enabled: !group.refreshing;
+                                                    clicked => { Logic.refresh-sub-by-id(group.id); }
+                                                }
+                                            }
+
+                                            // Burger menu (first item opens this subscription's settings)
+                                            burger-btn := Rectangle {
+                                                width: 26px;
+                                                height: 26px;
+                                                border-radius: 6px;
+                                                background: burger-touch.has-hover ? Theme.bg-card-hover : transparent;
+
+                                                Image {
+                                                    source: @image-url("icons/logs.svg");
+                                                    width: 13px;
+                                                    height: 13px;
+                                                    x: (parent.width - self.width) / 2;
+                                                    y: (parent.height - self.height) / 2;
+                                                    colorize: burger-touch.has-hover ? Theme.text-primary : Theme.text-secondary;
+                                                }
+
+                                                burger-touch := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => {
+                                                        if (root.sub-menu-open && root.sub-menu-group-id == group.id) {
+                                                            root.sub-menu-open = false;
+                                                        } else {
+                                                            root.close-all-menus();
+                                                            root.sub-menu-group-id = group.id;
+                                                            root.sub-menu-group-title = group.title;
+                                                            root.sub-menu-has-remote = group.has-remote;
+                                                            root.sub-menu-pinned = group.pinned;
+                                                            root.sub-menu-probing = group.probing;
+                                                            root.sub-menu-speed-testing = group.speed-testing;
+                                                            root.sub-menu-anchor-x = burger-btn.absolute-position.x + burger-btn.width;
+                                                            root.sub-menu-anchor-y = burger-btn.absolute-position.y + burger-btn.height;
+                                                            root.sub-menu-open = true;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Live animated progress bar while refreshing, pinging, or speed-testing
+                                    TwineActivityBar {
+                                        active: group.refreshing || group.probing || group.speed-testing;
+                                        progress: group.activity-progress;
+                                    }
+
+                                    // Animated collapsible subscription body (quota + notices + separated server rows)
+                                    TwineCollapse {
+                                        open: !group.collapsed;
+                                        slide-offset: 8px;
+
+                                        // Subtle visual separator between header (title/updated) and quota/notices
+                                        if group.quota != "" || group.expire != "" || group.notices.length > 0 : Rectangle {
+                                            height: 1px;
+                                            background: Theme.border-subtle;
+                                        }
+
+                                        VerticalLayout {
+                                        spacing: 0px;
+
+                                        if group.quota != "" || group.expire != "" || group.notices.length > 0 : Rectangle {
+                                            background: Theme.bg-sidebar;
+
+                                            VerticalLayout {
+                                                padding-left: 12px;
+                                                padding-right: 12px;
+                                                padding-top: 8px;
+                                                padding-bottom: 10px;
+                                                spacing: 5px;
+
+                                                if group.quota != "" || group.expire != "" : HorizontalLayout {
+                                                    spacing: 8px;
+
+                                                    if group.quota != "" : Rectangle {
+                                                        horizontal-stretch: 1;
+                                                        height: 20px;
+                                                        border-radius: 10px;
+                                                        background: Theme.bg-input;
+                                                        border-width: 1px;
+                                                        border-color: Theme.border-strong;
+                                                        clip: true;
+
+                                                        Rectangle {
+                                                            x: 0px;
+                                                            y: 0px;
+                                                            width: parent.width * clamp(group.quota-ratio, 0.0, 1.0);
+                                                            height: parent.height;
+                                                            background: group.quota-unlimited ? Theme.border-subtle : Theme.accent-soft;
+
+                                                            animate width { duration: 280ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                                                        }
+
+                                                        Text {
+                                                            text: group.quota;
+                                                            font-size: 10.5px;
+                                                            font-weight: 600;
+                                                            color: Theme.text-primary;
+                                                            horizontal-alignment: center;
+                                                            vertical-alignment: center;
+                                                            overflow: elide;
+                                                        }
+                                                    }
+
+                                                    if group.expire != "" : Text {
+                                                        text: group.expire;
+                                                        font-size: 10.5px;
+                                                        color: Theme.text-secondary;
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+
+                                                for notice in group.notices : VerticalLayout {
+                                                    spacing: 3px;
+
+                                                    Text {
+                                                        text: notice.text;
+                                                        font-size: 11px;
+                                                        color: Theme.text-secondary;
+                                                        overflow: elide;
+                                                    }
+
+                                                    if notice.has-bar : Rectangle {
+                                                        height: 4px;
+                                                        border-radius: 2px;
+                                                        background: Theme.bg-input;
+                                                        clip: true;
+
+                                                        Rectangle {
+                                                            x: 0px;
+                                                            y: 0px;
+                                                            width: parent.width * clamp(notice.ratio, 0.0, 1.0);
+                                                            height: parent.height;
+                                                            border-radius: 2px;
+                                                            background: Theme.accent;
+
+                                                            animate width { duration: 280ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Full-width divider between header/meta and server list
+                                        Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                                        // Custom auto-select button strip (1 full-width, 2 split, 3+ wrapped pairs)
+                                        if group.auto-rows.length > 0 : VerticalLayout {
+                                            spacing: 0px;
+
+                                            TwineAutoSelectStrip {
+                                                rows: group.auto-rows;
+                                                connected: AppData.is-connected;
+                                                item-clicked(id) => { Logic.select-node(id); }
+                                            }
+
+                                            Rectangle { height: 1px; background: Theme.border-subtle; }
+                                        }
+
+                                        for node[idx] in group.nodes : Rectangle {
+                                            height: node.has-speed ? 68px : 54px;
+                                            background: node.selected
+                                                ? Theme.bg-row-selected
+                                                : (row-touch.has-hover ? Theme.bg-card-hover : transparent);
+
+                                            animate background { duration: 90ms; easing: ease-out; }
+
+                                            // Left selection indicator bar (clean, restrained)
+                                            if node.selected : Rectangle {
+                                                x: 0px;
+                                                y: 10px;
+                                                width: 3px;
+                                                height: parent.height - 20px;
+                                                border-radius: 1.5px;
+                                                background: AppData.is-connected ? Theme.accent : Theme.text-secondary;
+
+                                                animate background { duration: 200ms; easing: ease-out; }
+                                            }
+
+                                            HorizontalLayout {
+                                                padding-left: 12px;
+                                                padding-right: 10px;
+                                                spacing: 10px;
+
+                                                Image {
+                                                    source: node.flag;
+                                                    width: 24px;
+                                                    height: 24px;
+                                                    y: (parent.height - self.height) / 2;
+                                                }
+
+                                                VerticalLayout {
+                                                    alignment: center;
+                                                    spacing: 2px;
+                                                    horizontal-stretch: 1;
+
+                                                    Text {
+                                                        text: node.name;
+                                                        font-size: 13px;
+                                                        font-weight: node.selected ? 600 : 500;
+                                                        color: Theme.text-primary;
+                                                        overflow: elide;
+                                                    }
+
+                                                    Text {
+                                                        text: node.badge;
+                                                        font-size: 10.5px;
+                                                        font-weight: 400;
+                                                        color: Theme.text-muted;
+                                                        overflow: elide;
+                                                    }
+
+                                                    if node.has-speed : Text {
+                                                        text: node.speed-text;
+                                                        font-size: 10.5px;
+                                                        font-family: "Consolas";
+                                                        color: Theme.accent;
+                                                        overflow: elide;
+                                                    }
+                                                }
+
+                                                if (group.probing && node.ping-text == "") || (group.speed-testing && !node.has-speed) : Text {
+                                                    text: "…";
+                                                    font-size: 13px;
+                                                    color: Theme.text-muted;
+                                                    vertical-alignment: center;
+                                                }
+
+                                                if node.ping-text != "" : Text {
+                                                    text: node.ping-text;
+                                                    font-size: 11px;
+                                                    font-family: "Consolas";
+                                                    horizontal-alignment: right;
+                                                    vertical-alignment: center;
+                                                    color: node.ping-tier == 1
+                                                        ? Theme.success
+                                                        : (node.ping-tier == 2 ? Theme.warning : Theme.danger);
+                                                }
+
+                                                Image {
+                                                    source: @image-url("icons/chevron-right.svg");
+                                                    width: 13px;
+                                                    height: 13px;
+                                                    y: (parent.height - self.height) / 2;
+                                                    colorize: node.selected ? Theme.text-primary : Theme.text-muted;
+                                                }
+                                            }
+
+                                            // Clean inset separator between every server row
+                                            if idx + 1 < group.nodes.length : Rectangle {
+                                                x: 12px;
+                                                y: parent.height - 1px;
+                                                width: parent.width - 24px;
+                                                height: 1px;
+                                                background: Theme.border-subtle;
+                                            }
+
+                                            row-touch := TouchArea {
+                                                mouse-cursor: pointer;
+                                                clicked => { Logic.select-node(node.id); }
+                                                pointer-event(ev) => {
+                                                    if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) {
+                                                        root.close-all-menus();
+                                                        root.node-menu-sub-id = group.id;
+                                                        root.node-menu-node-id = node.id;
+                                                        root.node-menu-name = node.name;
+                                                        root.node-menu-badge = node.badge;
+                                                        root.node-menu-server = node.server;
+                                                        root.node-menu-anchor-x = self.absolute-position.x + self.mouse-x;
+                                                        root.node-menu-anchor-y = self.absolute-position.y + self.mouse-y;
+                                                        root.node-menu-open = true;
+                                                    }
+                                                }
+                                            }
+                                        }
+                                        }
+                                    }
+                                }
+                            }
+                            }
+                        }
+
+                        // Thin overlay scrollbar thumb (no thick track or arrow buttons)
+                        if sub-scroll.content-height > sub-scroll.visible-height : Rectangle {
+                            private property <length> max-scroll: max(1px, sub-scroll.content-height - sub-scroll.visible-height);
+                            private property <length> track-h: max(1px, parent.height - 8px);
+                            private property <length> thumb-h: max(30px, track-h * (sub-scroll.visible-height / sub-scroll.content-height));
+                            private property <float> ratio: clamp(-sub-scroll.content-y / max-scroll, 0.0, 1.0);
+                            private property <length> drag-start-y: 0px;
+                            private property <length> drag-start-vp: 0px;
+
+                            x: parent.width - (sb-touch.has-hover || sb-touch.pressed ? 6px : 5px);
+                            y: 4px + (track-h - thumb-h) * ratio;
+                            width: sb-touch.has-hover || sb-touch.pressed ? 5px : 3px;
+                            height: thumb-h;
+                            border-radius: self.width / 2;
+                            background: Theme.text-muted;
+                            opacity: sb-touch.pressed ? 0.85 : (sb-touch.has-hover ? 0.65 : 0.38);
+
+                            animate width { duration: 100ms; }
+                            animate opacity { duration: 100ms; }
+
+                            sb-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                pointer-event(ev) => {
+                                    if (ev.kind == PointerEventKind.down) {
+                                        parent.drag-start-y = self.mouse-y + parent.y;
+                                        parent.drag-start-vp = sub-scroll.content-y;
+                                    }
+                                }
+                                moved => {
+                                    if (self.pressed && parent.track-h > parent.thumb-h) {
+                                        sub-scroll.content-y = clamp(
+                                            parent.drag-start-vp - ((self.mouse-y + parent.y - parent.drag-start-y) / (parent.track-h - parent.thumb-h)) * parent.max-scroll,
+                                            -parent.max-scroll,
+                                            0px
+                                        );
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Hairline separator between left sidebar and right console
+            Rectangle { width: 1px; background: Theme.border-subtle; }
+
+            // Right fluid column: neutral studio canvas with 1:1 DPI-locked architectural halftone
+            hero-pane := Rectangle {
+                horizontal-stretch: 6;
+                min-width: 360px;
+                background: Theme.bg-canvas;
+                clip: true;
+
+                animate background { duration: 190ms; easing: ease-out; }
+
+                private property <length> tracked-w: self.width;
+                private property <length> tracked-h: self.height;
+                changed tracked-w => {
+                    Logic.hero-size-changed(self.width / 1px, self.height / 1px);
+                }
+                changed tracked-h => {
+                    Logic.hero-size-changed(self.width / 1px, self.height / 1px);
+                }
+
+                Image {
+                    source: AppData.halftone-bg;
+                    width: parent.width;
+                    height: AppData.halftone-logical-h;
+                    x: 0px;
+                    y: parent.height - self.height;
+                    horizontal-tiling: ImageTiling.repeat;
+                    image-fit: fill;
+                }
+
+                VerticalLayout {
+                    padding: 18px;
+                    spacing: 12px;
+
+                    // Top bar: compact Proxy|TUN|Mixed on left, matching-width Core Dropdown on right
+                    HorizontalLayout {
+                        spacing: 8px;
+
+                        TwineSegTrack {
+                            width: 182px;
+                            height: 30px;
+                            horizontal-stretch: 0;
+                            count: 3;
+                            sliding-thumb: true;
+                            active-index: AppData.inbound-mode;
+
+                            SegThumb {
+                                width: 58px;
+                                horizontal-stretch: 0;
+                                show-active-bg: false;
+                                label: "Proxy";
+                                active: AppData.inbound-mode == 0;
+                                clicked => {
+                                    if (AppData.inbound-mode != 0) {
+                                        AppData.inbound-mode = 0;
+                                        Logic.set-inbound-mode(0);
+                                    }
+                                }
+                            }
+                            SegThumb {
+                                width: 58px;
+                                horizontal-stretch: 0;
+                                show-active-bg: false;
+                                label: "TUN";
+                                active: AppData.inbound-mode == 1;
+                                clicked => {
+                                    if (AppData.inbound-mode != 1) {
+                                        AppData.inbound-mode = 1;
+                                        Logic.set-inbound-mode(1);
+                                    }
+                                }
+                            }
+                            SegThumb {
+                                width: 58px;
+                                horizontal-stretch: 0;
+                                show-active-bg: false;
+                                label: "Mixed";
+                                active: AppData.inbound-mode == 2;
+                                clicked => {
+                                    if (AppData.inbound-mode != 2) {
+                                        AppData.inbound-mode = 2;
+                                        Logic.set-inbound-mode(2);
+                                    }
+                                }
+                            }
+                        }
+
+                        Rectangle { horizontal-stretch: 1; }
+
+                        // Dropdown trigger width (196px) matches expanded menu panel width (196px) exactly
+                        engine-btn := Rectangle {
+                            width: 196px;
+                            height: 30px;
+                            horizontal-stretch: 0;
+                            border-radius: 7px;
+                            background: eng-touch.has-hover ? Theme.bg-card-hover : Theme.bg-card;
+                            border-width: 1px;
+                            border-color: root.engine-menu-open ? Theme.accent : (eng-touch.has-hover ? Theme.border-strong : Theme.border-subtle);
+
+                            animate background { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                            animate border-color { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 8px;
+                                spacing: 7px;
+
+                                Rectangle {
+                                    width: 6px;
+                                    height: 6px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 3px;
+                                    background: AppData.core-mode == 0
+                                        ? Theme.accent
+                                        : (AppData.core-mode == 1 ? Theme.text-secondary : Theme.warning);
+                                }
+
+                                Text {
+                                    text: AppData.core-mode == 0 ? "Auto" : (AppData.core-mode == 1 ? "sing-box" : "Xray");
+                                    font-size: 12px;
+                                    font-weight: 500;
+                                    color: Theme.text-primary;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                }
+
+                                Image {
+                                    source: @image-url("icons/chevron-down.svg");
+                                    width: 12px;
+                                    height: 12px;
+                                    y: (parent.height - self.height) / 2;
+                                    colorize: root.engine-menu-open ? Theme.accent : Theme.text-muted;
+                                    transform-rotation: root.engine-menu-open ? 180deg : 0deg;
+
+                                    animate transform-rotation { duration: 180ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                                    animate colorize { duration: 140ms; easing: ease-out; }
+                                }
+                            }
+
+                            eng-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.engine-anchor-x = engine-btn.absolute-position.x + engine-btn.width;
+                                    root.engine-anchor-y = engine-btn.absolute-position.y + engine-btn.height;
+                                    root.engine-menu-open = !root.engine-menu-open;
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle { vertical-stretch: 1; }
+
+                    // Smooth concentric halo power button with live connecting wave animation
+                    HorizontalLayout {
+                        alignment: center;
+                        dial-box := Rectangle {
+                            width: 244px;
+                            height: 244px;
+
+                            private property <float> busy-fade: AppData.is-busy && root.active-tab == 0 && root.window-revealed ? 1.0 : 0.0;
+                            private property <float> conn-fade: (AppData.is-connected && !AppData.is-busy && root.active-tab == 0 && root.window-revealed) ? 1.0 : 0.0;
+                            animate busy-fade {
+                                duration: Theme.reduce-motion ? 0ms : 320ms;
+                                easing: cubic-bezier(0.16, 1, 0.3, 1);
+                            }
+                            animate conn-fade {
+                                duration: Theme.reduce-motion ? 0ms : 420ms;
+                                easing: cubic-bezier(0.16, 1, 0.3, 1);
+                            }
+
+                            Image {
+                                source: AppData.dial-ticks;
+                                width: 244px;
+                                height: 244px;
+                                x: 0px;
+                                y: 0px;
+                                image-fit: fill;
+                            }
+
+                            // Calm passive breathing aura while connected (only runs on Servers tab when connected)
+                            if dial-box.conn-fade > 0.01 : Rectangle {
+                                private property <float> breath: Theme.reduce-motion
+                                    ? 0.5
+                                    : (0.5 + 0.5 * sin((mod(animation-tick(), 3600ms) / 3600ms) * 360deg));
+                                width: 144px + breath * 22px;
+                                height: self.width;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: self.width / 2;
+                                background: Theme.accent;
+                                opacity: (0.04 + breath * 0.08) * dial-box.conn-fade;
+                            }
+
+                            // Soft slow outward ripple wave while connected
+                            if dial-box.conn-fade > 0.01 && !Theme.reduce-motion : Rectangle {
+                                private property <float> t: mod(animation-tick(), 4400ms) / 4400ms;
+                                private property <float> eased: 1.0 - (1.0 - t) * (1.0 - t) * (1.0 - t);
+                                width: 136px + eased * 86px;
+                                height: self.width;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: self.width / 2;
+                                background: transparent;
+                                border-width: 1px;
+                                border-color: Theme.accent;
+                                opacity: (1.0 - eased) * 0.28 * dial-box.conn-fade;
+                            }
+
+                            // Slow serene orbiting accent dots along the outer ring while connected
+                            if dial-box.conn-fade > 0.01 && !Theme.reduce-motion : Rectangle {
+                                private property <angle> phase: (mod(animation-tick(), 14000ms) / 14000ms) * 360deg;
+                                width: parent.width;
+                                height: parent.height;
+                                opacity: dial-box.conn-fade;
+
+                                for i in 2 : Rectangle {
+                                    private property <angle> a: parent.phase + i * 180deg;
+                                    width: 4px;
+                                    height: 4px;
+                                    x: parent.width / 2 + cos(a) * 98px - self.width / 2;
+                                    y: parent.height / 2 + sin(a) * 98px - self.height / 2;
+                                    border-radius: 2px;
+                                    background: Theme.accent;
+                                    opacity: 0.42;
+                                }
+                            }
+
+                            // Crisp connected inner halo ring
+                            Rectangle {
+                                width: 152px;
+                                height: 152px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 76px;
+                                background: transparent;
+                                border-width: 1.5px;
+                                border-color: Theme.accent;
+                                opacity: dial-box.conn-fade * 0.34;
+                            }
+
+                            // Live expanding radar ring & orbiting dots with smooth fade-in / fade-out
+                            if dial-box.busy-fade > 0.01 : Rectangle {
+                                private property <float> t: mod(animation-tick(), 1300ms) / 1300ms;
+                                private property <float> eased: 1.0 - (1.0 - t) * (1.0 - t);
+                                width: 134px + eased * 82px;
+                                height: self.width;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: self.width / 2;
+                                background: transparent;
+                                border-width: 1.5px;
+                                border-color: Theme.warning;
+                                opacity: (1.0 - eased) * 0.72 * dial-box.busy-fade;
+                            }
+
+                            if dial-box.busy-fade > 0.01 : Rectangle {
+                                private property <angle> phase: (mod(animation-tick(), 1100ms) / 1100ms) * 360deg;
+                                width: parent.width;
+                                height: parent.height;
+                                opacity: dial-box.busy-fade;
+
+                                for i in 12 : Rectangle {
+                                    private property <angle> a: i * 30deg;
+                                    private property <float> w: 0.5 + 0.5 * cos(a - parent.phase);
+                                    width: 3.5px + w * 1.5px;
+                                    height: self.width;
+                                    x: parent.width / 2 + cos(a) * 80px - self.width / 2;
+                                    y: parent.height / 2 + sin(a) * 80px - self.height / 2;
+                                    border-radius: self.width / 2;
+                                    background: Theme.warning;
+                                    opacity: 0.12 + 0.88 * w * w;
+                                }
+                            }
+
+                            Rectangle {
+                                width: 132px;
+                                height: 132px;
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 66px;
+                                transform-scale: Theme.reduce-motion
+                                    ? 1.0
+                                    : (pwr-touch.pressed ? 0.955 : (pwr-touch.has-hover ? 1.02 : 1.0));
+                                background: pwr-touch.pressed
+                                    ? Theme.bg-row-selected
+                                    : (pwr-touch.has-hover ? Theme.bg-card-hover : Theme.bg-card);
+                                border-width: (AppData.is-connected || AppData.is-busy || pwr-touch.has-hover) ? 1.5px : 1px;
+                                border-color: AppData.is-cancelling
+                                    ? Theme.text-muted
+                                    : (AppData.is-connecting && pwr-touch.has-hover
+                                        ? Theme.danger
+                                        : (AppData.is-busy
+                                            ? Theme.warning
+                                            : (AppData.is-connected
+                                                ? Theme.accent
+                                                : (pwr-touch.has-hover ? Theme.accent : Theme.border-strong))));
+
+                                animate transform-scale { duration: Theme.reduce-motion ? 0ms : 220ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                                animate background { duration: Theme.reduce-motion ? 0ms : 240ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                                animate border-color { duration: Theme.reduce-motion ? 0ms : 240ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 6px;
+
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        Image {
+                                            source: @image-url("icons/power.svg");
+                                            width: 30px;
+                                            height: 30px;
+                                            colorize: AppData.is-cancelling
+                                                ? Theme.text-muted
+                                                : (AppData.is-connecting && pwr-touch.has-hover
+                                                    ? Theme.danger
+                                                    : (AppData.is-busy
+                                                        ? Theme.warning
+                                                        : (AppData.is-connected ? Theme.accent : Theme.text-primary)));
+
+                                            animate colorize { duration: Theme.reduce-motion ? 0ms : 240ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                                        }
+                                    }
+
+                                    // Fixed-height cross-fading label with gentle vertical glide
+                                    Rectangle {
+                                        height: 16px;
+                                        background: transparent;
+
+                                        Text {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            y: (AppData.is-busy && !AppData.is-cancelling && !(AppData.is-connecting && pwr-touch.has-hover)) ? 0px : (Theme.reduce-motion ? 0px : 3px);
+                                            text: "WAIT";
+                                            font-size: 11px;
+                                            font-weight: 600;
+                                            color: Theme.warning;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                            opacity: (AppData.is-busy && !AppData.is-cancelling && !(AppData.is-connecting && pwr-touch.has-hover)) ? 1.0 : 0.0;
+
+                                            animate opacity { duration: Theme.reduce-motion ? 0ms : 200ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                                            animate y { duration: Theme.reduce-motion ? 0ms : 200ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                                        }
+
+                                        Text {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            y: (AppData.is-connecting && !AppData.is-cancelling && pwr-touch.has-hover) ? 0px : (Theme.reduce-motion ? 0px : 3px);
+                                            text: "CANCEL";
+                                            font-size: 10.5px;
+                                            font-weight: 600;
+                                            color: Theme.danger;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                            opacity: (AppData.is-connecting && !AppData.is-cancelling && pwr-touch.has-hover) ? 1.0 : 0.0;
+
+                                            animate opacity { duration: Theme.reduce-motion ? 0ms : 180ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                                            animate y { duration: Theme.reduce-motion ? 0ms : 180ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                                        }
+
+                                        Text {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            y: AppData.is-cancelling ? 0px : (Theme.reduce-motion ? 0px : 3px);
+                                            text: "STOPPING";
+                                            font-size: 10px;
+                                            font-weight: 600;
+                                            color: Theme.text-muted;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                            opacity: AppData.is-cancelling ? 1.0 : 0.0;
+
+                                            animate opacity { duration: Theme.reduce-motion ? 0ms : 180ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                                            animate y { duration: Theme.reduce-motion ? 0ms : 180ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                                        }
+
+                                        Text {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            y: (!AppData.is-busy && AppData.is-connected) ? 0px : (Theme.reduce-motion ? 0px : 3px);
+                                            text: AppData.session-timer;
+                                            font-size: 11.5px;
+                                            font-family: "Consolas";
+                                            font-weight: 600;
+                                            color: Theme.accent;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                            opacity: (!AppData.is-busy && AppData.is-connected) ? 1.0 : 0.0;
+
+                                            animate opacity { duration: Theme.reduce-motion ? 0ms : 280ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                                            animate y { duration: Theme.reduce-motion ? 0ms : 280ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                                        }
+
+                                        Text {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            y: (!AppData.is-busy && !AppData.is-connected) ? 0px : (Theme.reduce-motion ? 0px : 3px);
+                                            text: "CONNECT";
+                                            font-size: 10.5px;
+                                            font-weight: 600;
+                                            color: Theme.text-secondary;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                            opacity: (!AppData.is-busy && !AppData.is-connected) ? 1.0 : 0.0;
+
+                                            animate opacity { duration: Theme.reduce-motion ? 0ms : 280ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                                            animate y { duration: Theme.reduce-motion ? 0ms : 280ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                                        }
+                                    }
+                                }
+
+                                pwr-touch := TouchArea {
+                                    enabled: !AppData.is-busy || (AppData.is-connecting && !AppData.is-cancelling);
+                                    mouse-cursor: (!AppData.is-busy || (AppData.is-connecting && !AppData.is-cancelling)) ? pointer : default;
+                                    clicked => {
+                                        if (AppData.is-connecting) {
+                                            Logic.cancel-connect();
+                                        } else {
+                                            Logic.toggle-connect();
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Active server + concise metadata right under power button
+                    VerticalLayout {
+                        spacing: 5px;
+                        alignment: center;
+
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 8px;
+
+                            if AppData.active-auto-icon < 0 : Image {
+                                source: AppData.active-node-flag;
+                                width: 22px;
+                                height: 22px;
+                                y: (parent.height - self.height) / 2;
+                            }
+
+                            if AppData.active-auto-icon >= 0 : Rectangle {
+                                width: 24px;
+                                height: 24px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 12px;
+                                background: AppData.is-connected ? Theme.accent-soft : Theme.bg-card;
+                                border-width: 1px;
+                                border-color: AppData.is-connected ? Theme.accent : Theme.border-strong;
+
+                                animate background { duration: Theme.reduce-motion ? 0ms : 220ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                                animate border-color { duration: Theme.reduce-motion ? 0ms : 220ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                                AutoSelectIconGlyph {
+                                    icon-idx: AppData.active-auto-icon;
+                                    icon-size: 13px;
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    tint: AppData.is-connected ? Theme.accent : Theme.text-primary;
+                                }
+                            }
+
+                            Text {
+                                text: AppData.active-node-name;
+                                font-size: 15.5px;
+                                font-weight: 600;
+                                color: Theme.text-primary;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                        }
+
+                        // Fixed-height cross-fading subtitle (never shows local IP in Mixed, never jolts layout)
+                        Rectangle {
+                            height: 18px;
+                            background: transparent;
+
+                            Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: "↓ \{AppData.down-speed}   ↑ \{AppData.up-speed}";
+                                font-size: 11.5px;
+                                font-family: "Consolas";
+                                color: Theme.accent;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                opacity: AppData.is-connected ? 1.0 : 0.0;
+
+                                animate opacity { duration: Theme.reduce-motion ? 0ms : 220ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                            }
+
+                            Text {
+                                width: parent.width;
+                                height: parent.height;
+                                text: AppData.active-node-badge;
+                                font-size: 11.5px;
+                                font-family: "Segoe UI";
+                                color: Theme.text-muted;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                opacity: AppData.is-connected ? 0.0 : 1.0;
+
+                                animate opacity { duration: Theme.reduce-motion ? 0ms : 220ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                            }
+                        }
+
+                        TwineCollapse {
+                            open: !AppData.is-connected && AppData.active-node-speed != "";
+                            slide-offset: 4px;
+
+                            Text {
+                                text: AppData.active-node-speed;
+                                font-size: 11px;
+                                font-family: "Consolas";
+                                color: Theme.accent;
+                                horizontal-alignment: center;
+                            }
+                        }
+
+                        // Auto-Select active node transparency + Re-test trigger
+                        TwineCollapse {
+                            open: AppData.is-connected && AppData.active-auto-icon >= 0 && AppData.auto-now-label != "";
+                            slide-offset: 4px;
+
+                            HorizontalLayout {
+                                alignment: center;
+                                spacing: 6px;
+
+                                Text {
+                                    text: AppData.auto-now-label;
+                                    font-size: 11px;
+                                    color: Theme.text-secondary;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                Rectangle {
+                                    width: 20px;
+                                    height: 20px;
+                                    border-radius: 5px;
+                                    background: retest-touch.has-hover ? Theme.bg-card-hover : transparent;
+
+                                    Image {
+                                        source: @image-url("icons/refresh.svg");
+                                        width: 11px;
+                                        height: 11px;
+                                        x: (parent.width - self.width) / 2;
+                                        y: (parent.height - self.height) / 2;
+                                        colorize: retest-touch.has-hover ? Theme.accent : Theme.text-muted;
+                                    }
+
+                                    retest-touch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { Logic.retest-auto-group(); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    Rectangle { vertical-stretch: 1; }
+                }
+            }
+        }
+        } // end TAB 0 TwineAnimatedPage
+
+        // SECONDARY TABS (Routing, Activity [Connections + Logs], Settings [incl. Raw JSON], Subscriptions)
+        TwineAnimatedPage {
+            active: root.active-tab == 1;
+            enter-y: root.tab-dir * 12px;
+            width: parent.width;
+            height: parent.height;
+
+            RoutingView {
+                width: parent.width;
+                height: parent.height;
+                sub-page <=> root.routing-sub-page;
+                open-connections => { root.active-tab = 2; root.activity-sub-tab = 0; }
+            }
+        }
+
+        TwineAnimatedPage {
+            active: root.active-tab == 2;
+            enter-y: root.tab-dir * 12px;
+            width: parent.width;
+            height: parent.height;
+
+            ConnectionsView {
+                width: parent.width;
+                height: parent.height;
+                sub-tab <=> root.activity-sub-tab;
+            }
+        }
+
+        TwineAnimatedPage {
+            active: root.active-tab == 5;
+            enter-y: root.tab-dir * 12px;
+            width: parent.width;
+            height: parent.height;
+
+            SettingsView {
+                width: parent.width;
+                height: parent.height;
+                is-active: root.active-tab == 5;
+                show-raw-json <=> root.settings-show-raw-json;
+                show-global-auto <=> root.settings-show-global-auto;
+            }
+        }
+
+        TwineAnimatedPage {
+            active: root.active-tab == 6;
+            enter-y: root.tab-dir * 12px;
+            width: parent.width;
+            height: parent.height;
+
+            SubscriptionsView {
+                width: parent.width;
+                height: parent.height;
+                is-active: root.active-tab == 6;
+                sub-page <=> root.sub-sub-page;
+            }
+        }
+        } // end content stack
+        } // end HorizontalLayout
+        } // end reveal-shell
+
+    // Anchored animated dropdown menu overlay for core engine selection
+    engine-overlay := Rectangle {
+        private property <float> prog: 0.0;
+        states [
+            shown when root.engine-menu-open : {
+                prog: 1.0;
+                in { animate prog { duration: 170ms; easing: cubic-bezier(0.16, 1, 0.3, 1); } }
+                out { animate prog { duration: 115ms; easing: cubic-bezier(0.4, 0, 1, 1); } }
+            }
+        ]
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        visible: self.prog > 0.01;
+        background: transparent;
+
+        TouchArea {
+            enabled: root.engine-menu-open;
+            clicked => { root.engine-menu-open = false; }
+        }
+
+        menu-panel := Rectangle {
+            width: 196px;
+            height: menu-layout.preferred-height;
+            x: (root.engine-anchor-x - self.width).clamp(8px, root.width - self.width - 8px);
+            y: (root.engine-anchor-y + 6px).clamp(8px, root.height - self.height - 8px)
+                - 6px * (1.0 - engine-overlay.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
+            border-radius: 9px;
+            background: Theme.bg-card;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            opacity: engine-overlay.prog;
+            transform-scale: Theme.reduce-motion ? 1.0 : (0.96 + 0.04 * engine-overlay.prog);
+            transform-origin: { x: self.width - 24px, y: 0px };
+            drop-shadow-blur: 20px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: Theme.dark-mode ? rgba(0, 0, 0, 0.55) : rgba(0, 0, 0, 0.14);
+
+            TouchArea { enabled: root.engine-menu-open; }
+
+            menu-layout := VerticalLayout {
+                padding: 5px;
+                spacing: 2px;
+
+                EngineMenuRow {
+                    label: "Auto";
+                    hint: "sing-box + Xray tandem";
+                    dot-color: Theme.accent;
+                    selected: AppData.core-mode == 0;
+                    clicked => {
+                        if (AppData.core-mode != 0) {
+                            AppData.core-mode = 0;
+                            Logic.set-core-mode(0);
+                        }
+                        root.engine-menu-open = false;
+                    }
+                }
+
+                EngineMenuRow {
+                    label: "sing-box";
+                    hint: "Native routing & DNS";
+                    dot-color: Theme.text-secondary;
+                    selected: AppData.core-mode == 1;
+                    clicked => {
+                        if (AppData.core-mode != 1) {
+                            AppData.core-mode = 1;
+                            Logic.set-core-mode(1);
+                        }
+                        root.engine-menu-open = false;
+                    }
+                }
+
+                EngineMenuRow {
+                    label: "Xray";
+                    hint: "Pure Xray-core";
+                    dot-color: Theme.warning;
+                    selected: AppData.core-mode == 2;
+                    clicked => {
+                        if (AppData.core-mode != 2) {
+                            AppData.core-mode = 2;
+                            Logic.set-core-mode(2);
+                        }
+                        root.engine-menu-open = false;
+                    }
+                }
+            }
+        }
+    }
+
+    // Window-level animated subscription burger menu (replaces native PopupWindow)
+    sub-menu-overlay := Rectangle {
+        private property <float> prog: 0.0;
+        private property <bool> open-upward: root.sub-menu-anchor-y + 4px + sub-menu-panel.height > root.height - 8px;
+        states [
+            shown when root.sub-menu-open : {
+                prog: 1.0;
+                in { animate prog { duration: 170ms; easing: cubic-bezier(0.16, 1, 0.3, 1); } }
+                out { animate prog { duration: 115ms; easing: cubic-bezier(0.4, 0, 1, 1); } }
+            }
+        ]
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        visible: self.prog > 0.01;
+        background: transparent;
+
+        TouchArea {
+            enabled: root.sub-menu-open;
+            clicked => { root.sub-menu-open = false; }
+        }
+
+        sub-menu-panel := Rectangle {
+            width: 192px;
+            height: sub-menu-body.preferred-height;
+            x: (root.sub-menu-anchor-x - self.width).clamp(8px, root.width - self.width - 8px);
+            y: (sub-menu-overlay.open-upward
+                    ? (root.sub-menu-anchor-y - 30px - self.height)
+                    : (root.sub-menu-anchor-y + 4px)).clamp(8px, root.height - self.height - 8px)
+                + (sub-menu-overlay.open-upward ? 6px : -6px) * (1.0 - sub-menu-overlay.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
+            border-radius: 8px;
+            background: Theme.bg-card;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            opacity: sub-menu-overlay.prog;
+            transform-scale: Theme.reduce-motion ? 1.0 : (0.96 + 0.04 * sub-menu-overlay.prog);
+            transform-origin: { x: self.width - 16px, y: sub-menu-overlay.open-upward ? self.height : 0px };
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: Theme.dark-mode ? rgba(0, 0, 0, 0.5) : rgba(0, 0, 0, 0.14);
+
+            TouchArea { enabled: root.sub-menu-open; }
+
+            sub-menu-body := VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+
+                TwineMenuRow {
+                    icon: @image-url("icons/settings.svg");
+                    label: "Subscription settings";
+                    clicked => {
+                        root.sub-menu-open = false;
+                        root.active-tab = 6;
+                        Logic.open-subscription-settings(root.sub-menu-group-id);
+                    }
+                }
+
+                TwineMenuRow {
+                    icon: @image-url("icons/auto-layers.svg");
+                    label: "Edit configuration";
+                    clicked => {
+                        root.sub-menu-open = false;
+                        Logic.open-sub-editor(root.sub-menu-group-id);
+                    }
+                }
+
+                TwineMenuRow {
+                    icon: @image-url("icons/pin.svg");
+                    label: root.sub-menu-pinned ? "Unpin subscription" : "Pin subscription";
+                    accent-tint: root.sub-menu-pinned;
+                    clicked => {
+                        root.sub-menu-open = false;
+                        Logic.toggle-sub-pinned(root.sub-menu-group-id);
+                    }
+                }
+
+                TwineMenuRow {
+                    icon: root.sub-menu-speed-testing ? @image-url("icons/stop.svg") : @image-url("icons/speed.svg");
+                    label: root.sub-menu-speed-testing ? "Stop speed test" : "Speed test";
+                    danger: root.sub-menu-speed-testing;
+                    clicked => {
+                        root.sub-menu-open = false;
+                        if (root.sub-menu-speed-testing) {
+                            Logic.cancel-probe();
+                        } else {
+                            Logic.speed-test-sub-by-id(root.sub-menu-group-id);
+                        }
+                    }
+                }
+
+                TwineMenuRow {
+                    icon: root.sub-menu-probing ? @image-url("icons/stop.svg") : @image-url("icons/gauge.svg");
+                    label: root.sub-menu-probing ? "Stop ping" : "Ping servers";
+                    danger: root.sub-menu-probing;
+                    clicked => {
+                        root.sub-menu-open = false;
+                        if (root.sub-menu-probing) {
+                            Logic.cancel-probe();
+                        } else {
+                            Logic.probe-sub-by-id(root.sub-menu-group-id);
+                        }
+                    }
+                }
+
+                if root.sub-menu-has-remote : TwineMenuRow {
+                    icon: @image-url("icons/refresh.svg");
+                    label: "Refresh";
+                    clicked => {
+                        root.sub-menu-open = false;
+                        Logic.refresh-sub-by-id(root.sub-menu-group-id);
+                    }
+                }
+
+                if root.sub-menu-has-remote : TwineMenuRow {
+                    icon: @image-url("icons/copy.svg");
+                    label: "Copy URL";
+                    clicked => {
+                        root.sub-menu-open = false;
+                        Logic.copy-subscription-url(root.sub-menu-group-id);
+                    }
+                }
+
+                Rectangle {
+                    height: 1px;
+                    background: Theme.border-subtle;
+                }
+
+                TwineMenuRow {
+                    icon: @image-url("icons/trash.svg");
+                    label: "Delete subscription";
+                    danger: true;
+                    clicked => {
+                        root.sub-menu-open = false;
+                        root.delete-confirm-id = root.sub-menu-group-id;
+                        root.delete-confirm-title = root.sub-menu-group-title;
+                        root.delete-modal-open = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // Window-level animated EntryTypeSelect dropdown overlay (Routing Rules)
+    entry-type-overlay := Rectangle {
+        private property <float> prog: 0.0;
+        private property <bool> open-upward: EntryTypeOverlay.anchor-y - 6px - et-panel.height >= 8px;
+        states [
+            shown when EntryTypeOverlay.open : {
+                prog: 1.0;
+                in { animate prog { duration: 170ms; easing: cubic-bezier(0.16, 1, 0.3, 1); } }
+                out { animate prog { duration: 115ms; easing: cubic-bezier(0.4, 0, 1, 1); } }
+            }
+        ]
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        visible: self.prog > 0.01;
+        background: transparent;
+
+        TouchArea {
+            enabled: EntryTypeOverlay.open;
+            clicked => { EntryTypeOverlay.open = false; }
+        }
+
+        et-panel := Rectangle {
+            width: 296px;
+            height: et-menu-layout.preferred-height;
+            x: EntryTypeOverlay.anchor-x.clamp(8px, root.width - self.width - 8px);
+            y: (entry-type-overlay.open-upward
+                    ? (EntryTypeOverlay.anchor-y - self.height - 6px)
+                    : (EntryTypeOverlay.anchor-y + EntryTypeOverlay.anchor-height + 6px)).clamp(8px, root.height - self.height - 8px)
+                + (entry-type-overlay.open-upward ? 6px : -6px) * (1.0 - entry-type-overlay.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
+            border-radius: 8px;
+            background: Theme.bg-card;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            opacity: entry-type-overlay.prog;
+            transform-scale: Theme.reduce-motion ? 1.0 : (0.96 + 0.04 * entry-type-overlay.prog);
+            transform-origin: { x: 48px, y: entry-type-overlay.open-upward ? self.height : 0px };
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: entry-type-overlay.open-upward ? -4px : 6px;
+            drop-shadow-color: Theme.dark-mode ? rgba(0, 0, 0, 0.55) : rgba(0, 0, 0, 0.14);
+
+            TouchArea { enabled: EntryTypeOverlay.open; }
+
+            et-menu-layout := VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+
+                EntryTypeMenuItem { kind: "suffix"; desc: "Domain & all subdomains"; selected: EntryTypeOverlay.current-kind == "suffix"; clicked => { EntryTypeOverlay.picked-kind = "suffix"; EntryTypeOverlay.picked-seq += 1; EntryTypeOverlay.open = false; } }
+                EntryTypeMenuItem { kind: "domain"; desc: "Exact domain match only"; selected: EntryTypeOverlay.current-kind == "domain"; clicked => { EntryTypeOverlay.picked-kind = "domain"; EntryTypeOverlay.picked-seq += 1; EntryTypeOverlay.open = false; } }
+                EntryTypeMenuItem { kind: "keyword"; desc: "Contains text in domain"; selected: EntryTypeOverlay.current-kind == "keyword"; clicked => { EntryTypeOverlay.picked-kind = "keyword"; EntryTypeOverlay.picked-seq += 1; EntryTypeOverlay.open = false; } }
+                EntryTypeMenuItem { kind: "ip/cidr"; desc: "IP address or subnet"; selected: EntryTypeOverlay.current-kind == "ip/cidr"; clicked => { EntryTypeOverlay.picked-kind = "ip/cidr"; EntryTypeOverlay.picked-seq += 1; EntryTypeOverlay.open = false; } }
+                EntryTypeMenuItem { kind: "process"; desc: "App executable name (.exe)"; selected: EntryTypeOverlay.current-kind == "process"; clicked => { EntryTypeOverlay.picked-kind = "process"; EntryTypeOverlay.picked-seq += 1; EntryTypeOverlay.open = false; } }
+                EntryTypeMenuItem { kind: "path"; desc: "Full path to executable"; selected: EntryTypeOverlay.current-kind == "path"; clicked => { EntryTypeOverlay.picked-kind = "path"; EntryTypeOverlay.picked-seq += 1; EntryTypeOverlay.open = false; } }
+                EntryTypeMenuItem { kind: "geosite"; desc: "Domain category (Xray)"; selected: EntryTypeOverlay.current-kind == "geosite"; clicked => { EntryTypeOverlay.picked-kind = "geosite"; EntryTypeOverlay.picked-seq += 1; EntryTypeOverlay.open = false; } }
+                EntryTypeMenuItem { kind: "geoip"; desc: "Country / IP tag (Xray)"; selected: EntryTypeOverlay.current-kind == "geoip"; clicked => { EntryTypeOverlay.picked-kind = "geoip"; EntryTypeOverlay.picked-seq += 1; EntryTypeOverlay.open = false; } }
+                EntryTypeMenuItem { kind: "ruleset"; desc: "Local .srs / .dat file"; selected: EntryTypeOverlay.current-kind == "ruleset"; clicked => { EntryTypeOverlay.picked-kind = "ruleset"; EntryTypeOverlay.picked-seq += 1; EntryTypeOverlay.open = false; } }
+            }
+        }
+    }
+
+    // Window-level animated Server RMB context menu (Ping, Copy, Edit stub, Hide to archive)
+    node-menu-overlay := Rectangle {
+        private property <float> prog: 0.0;
+        private property <bool> open-upward: root.node-menu-anchor-y + 4px + node-menu-panel.height > root.height - 8px;
+        states [
+            shown when root.node-menu-open : {
+                prog: 1.0;
+                in { animate prog { duration: 170ms; easing: cubic-bezier(0.16, 1, 0.3, 1); } }
+                out { animate prog { duration: 115ms; easing: cubic-bezier(0.4, 0, 1, 1); } }
+            }
+        ]
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        visible: self.prog > 0.01;
+        background: transparent;
+
+        TouchArea {
+            enabled: root.node-menu-open;
+            clicked => { root.node-menu-open = false; }
+            pointer-event(ev) => {
+                if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) {
+                    root.node-menu-open = false;
+                }
+            }
+        }
+
+        node-menu-panel := Rectangle {
+            width: 210px;
+            height: node-menu-body.preferred-height;
+            x: root.node-menu-anchor-x.clamp(8px, root.width - self.width - 8px);
+            y: (node-menu-overlay.open-upward
+                    ? (root.node-menu-anchor-y - self.height - 4px)
+                    : (root.node-menu-anchor-y + 4px)).clamp(8px, root.height - self.height - 8px)
+                + (node-menu-overlay.open-upward ? 6px : -6px) * (1.0 - node-menu-overlay.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
+            border-radius: 8px;
+            background: Theme.bg-card;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            opacity: node-menu-overlay.prog;
+            transform-scale: Theme.reduce-motion ? 1.0 : (0.96 + 0.04 * node-menu-overlay.prog);
+            transform-origin: { x: 16px, y: node-menu-overlay.open-upward ? self.height : 0px };
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: Theme.dark-mode ? rgba(0, 0, 0, 0.52) : rgba(0, 0, 0, 0.14);
+
+            TouchArea { enabled: root.node-menu-open; }
+
+            node-menu-body := VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+
+                // Compact server title header
+                Rectangle {
+                    height: 26px;
+                    HorizontalLayout {
+                        padding-left: 9px;
+                        padding-right: 9px;
+                        Text {
+                            text: root.node-menu-name;
+                            font-size: 11px;
+                            font-weight: 600;
+                            color: Theme.text-muted;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+
+                Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                TwineMenuRow {
+                    icon: @image-url("icons/gauge.svg");
+                    label: "Ping server";
+                    clicked => {
+                        root.node-menu-open = false;
+                        Logic.probe-node-by-id(root.node-menu-node-id);
+                    }
+                }
+
+                TwineMenuRow {
+                    icon: @image-url("icons/copy.svg");
+                    label: "Copy URI / address";
+                    clicked => {
+                        root.node-menu-open = false;
+                        Logic.copy-node-address(root.node-menu-node-id);
+                    }
+                }
+
+                TwineMenuRow {
+                    icon: @image-url("icons/settings.svg");
+                    label: "Edit server configuration";
+                    clicked => {
+                        root.node-menu-open = false;
+                        Logic.open-node-editor(root.node-menu-sub-id, root.node-menu-node-id);
+                    }
+                }
+
+                TwineMenuRow {
+                    icon: @image-url("icons/plus.svg");
+                    label: "New manual server";
+                    clicked => {
+                        root.node-menu-open = false;
+                        Logic.open-node-editor(root.node-menu-sub-id, "");
+                    }
+                }
+
+                Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                TwineMenuRow {
+                    icon: @image-url("icons/close.svg");
+                    label: "Hide to archive";
+                    danger: true;
+                    clicked => {
+                        root.node-menu-open = false;
+                        Logic.archive-node(root.node-menu-sub-id, root.node-menu-node-id);
+                    }
+                }
+            }
+        }
+    }
+
+    // Full Server Editor / Manual Creation modal (replaces stub)
+    NodeEditorDialog {
+        open: AppData.node-editor-open;
+        form: AppData.node-editor-form;
+        save(f) => { root.close-all-menus(); Logic.save-node-editor(f); }
+        duplicate(sub-id, node-id) => { Logic.duplicate-node(sub-id, node-id); }
+        copy-uri(node-id) => { Logic.copy-node-address(node-id); }
+        close => { root.close-all-menus(); Logic.close-node-editor(); }
+    }
+
+    // Full Subscription Config Editor modal (editable URL + raw URIs/YAML/JSON)
+    SubEditorDialog {
+        open: AppData.sub-editor-open;
+        sub-id: AppData.sub-editor-id;
+        sub-title: AppData.sub-editor-title;
+        url: AppData.sub-editor-url;
+        content: AppData.sub-editor-content;
+        error-text: AppData.sub-editor-error;
+        save(id, url, content) => { Logic.save-sub-editor(id, url, content); }
+        copy-content(txt) => { Logic.copy-connection-text(txt); }
+        close => { Logic.close-sub-editor(); }
+    }
+
+    // Delete subscription confirmation dialog (animated TwineModalOverlay)
+    TwineModalOverlay {
+        open: root.delete-modal-open;
+        card-width: 340px;
+        backdrop-clicked => { root.delete-modal-open = false; }
+
+        Text {
+            text: "Delete subscription?";
+            font-size: 15px;
+            font-weight: 600;
+            color: Theme.text-primary;
+        }
+
+        Text {
+            text: "Remove \"\{root.delete-confirm-title}\" and all of its servers from Twine?";
+            font-size: 12px;
+            color: Theme.text-secondary;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+
+            Rectangle {
+                height: 32px;
+                min-width: 78px;
+                border-radius: 7px;
+                background: dc-cancel.has-hover ? Theme.bg-card-hover : Theme.bg-input;
+                border-width: 1px;
+                border-color: Theme.border-subtle;
+
+                animate background { duration: 130ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                Text {
+                    text: "Cancel";
+                    font-size: 12px;
+                    font-weight: 500;
+                    color: Theme.text-primary;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                dc-cancel := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { root.delete-modal-open = false; }
+                }
+            }
+
+            Rectangle {
+                height: 32px;
+                min-width: 78px;
+                border-radius: 7px;
+                background: dc-ok.has-hover ? Theme.danger : Theme.danger-soft;
+                border-width: 1px;
+                border-color: Theme.danger;
+
+                animate background { duration: 130ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                Text {
+                    text: "Delete";
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: dc-ok.has-hover ? #FFFFFF : Theme.danger;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                dc-ok := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => {
+                        Logic.delete-subscription(root.delete-confirm-id);
+                        root.delete-modal-open = false;
+                    }
+                }
+            }
+        }
+    }
+
+    // Centered animated QR Export modal (replaces inline card inside Subscriptions ScrollView)
+    TwineModalOverlay {
+        open: AppData.qr-modal-open;
+        card-width: 340px;
+        backdrop-clicked => { Logic.close-qr-modal(); }
+
+        Text {
+            text: AppData.qr-modal-title;
+            font-size: 15px;
+            font-weight: 600;
+            color: Theme.text-primary;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+
+        HorizontalLayout {
+            alignment: center;
+
+            Rectangle {
+                width: 224px;
+                height: 224px;
+                border-radius: 10px;
+                background: #FFFFFF;
+                clip: true;
+
+                Image {
+                    source: AppData.qr-modal-image;
+                    width: 210px;
+                    height: 210px;
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    image-rendering: pixelated;
+                }
+            }
+        }
+
+        Text {
+            text: "Scan this QR code with another device to import the subscription.";
+            font-size: 11.5px;
+            color: Theme.text-muted;
+            horizontal-alignment: center;
+            wrap: word-wrap;
+        }
+
+        HorizontalLayout {
+            alignment: end;
+            spacing: 8px;
+
+            Rectangle {
+                height: 32px;
+                min-width: 88px;
+                border-radius: 7px;
+                background: qr-copy.has-hover ? Theme.bg-card-hover : Theme.bg-input;
+                border-width: 1px;
+                border-color: Theme.border-subtle;
+
+                animate background { duration: 130ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                Text {
+                    text: "Copy URL";
+                    font-size: 12px;
+                    font-weight: 500;
+                    color: Theme.text-primary;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                qr-copy := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Logic.copy-subscription-url(AppData.qr-modal-sub-id); }
+                }
+            }
+
+            Rectangle {
+                height: 32px;
+                min-width: 78px;
+                border-radius: 7px;
+                background: qr-close.has-hover ? Theme.accent-hover : Theme.accent;
+
+                animate background { duration: 130ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                Text {
+                    text: "Close";
+                    font-size: 12px;
+                    font-weight: 600;
+                    color: Theme.accent-fg;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+
+                qr-close := TouchArea {
+                    mouse-cursor: pointer;
+                    clicked => { Logic.close-qr-modal(); }
+                }
+            }
+        }
+    }
+
+    // Placed AFTER all modal dialogs so dropdowns inside NodeEditorDialog paint and hit-test above the modal!
+    select-overlay := Rectangle {
+        private property <float> prog: 0.0;
+        private property <bool> open-upward: SelectOverlay.anchor-y + SelectOverlay.anchor-height + 4px + sel-panel.height > root.height - 8px;
+        states [
+            shown when SelectOverlay.open : {
+                prog: 1.0;
+                in { animate prog { duration: 170ms; easing: cubic-bezier(0.16, 1, 0.3, 1); } }
+                out { animate prog { duration: 115ms; easing: cubic-bezier(0.4, 0, 1, 1); } }
+            }
+        ]
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        visible: self.prog > 0.01;
+        background: transparent;
+
+        TouchArea {
+            enabled: SelectOverlay.open;
+            clicked => { SelectOverlay.open = false; }
+        }
+
+        sel-panel := Rectangle {
+            width: max(120px, SelectOverlay.anchor-width);
+            height: sel-menu-layout.preferred-height;
+            x: SelectOverlay.anchor-x.clamp(8px, root.width - self.width - 8px);
+            y: (select-overlay.open-upward
+                    ? (SelectOverlay.anchor-y - self.height - 4px)
+                    : (SelectOverlay.anchor-y + SelectOverlay.anchor-height + 4px)).clamp(8px, root.height - self.height - 8px)
+                + (select-overlay.open-upward ? 6px : -6px) * (1.0 - select-overlay.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
+            border-radius: 8px;
+            background: Theme.bg-card;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            opacity: select-overlay.prog;
+            transform-scale: Theme.reduce-motion ? 1.0 : (0.96 + 0.04 * select-overlay.prog);
+            transform-origin: { x: self.width / 2, y: select-overlay.open-upward ? self.height : 0px };
+            drop-shadow-blur: 18px;
+            drop-shadow-offset-y: 6px;
+            drop-shadow-color: Theme.dark-mode ? rgba(0, 0, 0, 0.55) : rgba(0, 0, 0, 0.14);
+
+            TouchArea { enabled: SelectOverlay.open; }
+
+            sel-menu-layout := VerticalLayout {
+                padding: 4px;
+                spacing: 2px;
+
+                for opt[idx] in SelectOverlay.options : Rectangle {
+                    height: 32px;
+                    border-radius: 5px;
+                    background: opt-touch.has-hover
+                        ? Theme.bg-card-hover
+                        : (idx == SelectOverlay.current-index ? Theme.bg-row-selected : transparent);
+
+                    animate background { duration: 120ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        spacing: 8px;
+
+                        Text {
+                            text: opt;
+                            font-size: 12px;
+                            font-weight: idx == SelectOverlay.current-index ? 600 : 400;
+                            color: Theme.text-primary;
+                            horizontal-stretch: 1;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+
+                        if idx == SelectOverlay.current-index : Image {
+                            source: @image-url("icons/check.svg");
+                            width: 13px;
+                            height: 13px;
+                            y: (parent.height - self.height) / 2;
+                            colorize: Theme.accent;
+                        }
+                    }
+
+                    opt-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            SelectOverlay.picked-id = SelectOverlay.active-id;
+                            SelectOverlay.picked-index = idx;
+                            SelectOverlay.picked-seq += 1;
+                            SelectOverlay.open = false;
+                        }
+                    }
+                }
+            }
+        }
+    }
+    }
+}

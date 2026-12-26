@@ -1,0 +1,375 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { NodeEditForm } from "../globals.slint";
+import {
+    TwineButton, TwineTextField, TwineSelect, TwineToggleRow,
+    TwineActionRow, TwineSelectRow, TwineSection, TwineDivider,
+} from "../components.slint";
+
+component EditorTextRow inherits Rectangle {
+    in property <string> label;
+    in property <string> placeholder: "";
+    in property <bool> mono: false;
+    in property <bool> show-divider: true;
+    in-out property <string> text;
+
+    min-height: 38px;
+    background: transparent;
+
+    HorizontalLayout {
+        padding-left: 12px;
+        padding-right: 12px;
+        padding-top: 4px;
+        padding-bottom: 4px;
+        spacing: 10px;
+
+        Text {
+            text: root.label;
+            width: 118px;
+            font-size: 12px;
+            color: Theme.text-secondary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+
+        TwineTextField {
+            horizontal-stretch: 1;
+            mono: root.mono;
+            show-clear-button: false;
+            placeholder: root.placeholder;
+            text <=> root.text;
+        }
+    }
+
+    if root.show-divider : Rectangle {
+        x: 0px;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.border-subtle;
+    }
+}
+
+export component NodeEditorDialog inherits Rectangle {
+    in property <bool> open: false;
+    in property <NodeEditForm> form;
+    callback save(NodeEditForm);
+    callback duplicate(string, string);
+    callback copy-uri(string);
+    callback close();
+
+    private property <float> prog: 0.0;
+    states [
+        shown when root.open : {
+            prog: 1.0;
+            in { animate prog { duration: 200ms; easing: cubic-bezier(0.16, 1, 0.3, 1); } }
+            out { animate prog { duration: 130ms; easing: cubic-bezier(0.4, 0, 1, 1); } }
+        }
+    ]
+
+    // Draft fields synced whenever `open` flips true
+    private property <string> d-name: "";
+    private property <string> d-server: "";
+    private property <string> d-port: "443";
+    private property <int> d-proto: 0;
+    private property <string> d-secret: "";
+    private property <string> d-extra-secret: "";
+    private property <string> d-flow: "";
+    private property <string> d-cipher: "auto";
+    private property <int> d-transport: 0;
+    private property <string> d-path: "/";
+    private property <string> d-host: "";
+    private property <int> d-xhttp-mode: 0;
+    private property <int> d-security: 0;
+    private property <string> d-sni: "";
+    private property <string> d-fp: "chrome";
+    private property <string> d-pbk: "";
+    private property <string> d-sid: "";
+    private property <string> d-spx: "";
+    private property <string> d-alpn: "";
+    private property <bool> d-insecure: false;
+    private property <string> d-wg-addr: "172.16.0.2/32";
+    private property <string> d-wg-mtu: "1280";
+
+    private property <bool> watch-open: root.open;
+    changed watch-open => {
+        if (root.open) {
+            root.d-name = root.form.name;
+            root.d-server = root.form.server;
+            root.d-port = root.form.port;
+            root.d-proto = root.form.protocol-idx;
+            root.d-secret = root.form.secret;
+            root.d-extra-secret = root.form.extra-secret;
+            root.d-flow = root.form.flow;
+            root.d-cipher = root.form.cipher;
+            root.d-transport = root.form.transport-idx;
+            root.d-path = root.form.path;
+            root.d-host = root.form.host;
+            root.d-xhttp-mode = root.form.xhttp-mode-idx;
+            root.d-security = root.form.security-idx;
+            root.d-sni = root.form.sni;
+            root.d-fp = root.form.fp;
+            root.d-pbk = root.form.pbk;
+            root.d-sid = root.form.sid;
+            root.d-spx = root.form.spx;
+            root.d-alpn = root.form.alpn;
+            root.d-insecure = root.form.insecure;
+            root.d-wg-addr = root.form.wg-local-addr;
+            root.d-wg-mtu = root.form.wg-mtu;
+        }
+    }
+
+    visible: self.prog > 0.01;
+    background: transparent;
+
+    Rectangle {
+        width: parent.width;
+        height: parent.height;
+        background: Theme.dark-mode ? rgba(0, 0, 0, 0.52) : rgba(0, 0, 0, 0.24);
+        opacity: root.prog;
+
+        TouchArea {
+            enabled: root.open;
+            clicked => { root.close(); }
+        }
+    }
+
+    Rectangle {
+        width: min(540px, parent.width - 36px);
+        height: min(520px, parent.height - 40px);
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2 + 10px * (1.0 - root.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
+        border-radius: 11px;
+        background: Theme.bg-card;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        opacity: root.prog;
+        transform-scale: Theme.reduce-motion ? 1.0 : (0.96 + 0.04 * root.prog);
+        clip: true;
+
+        TouchArea { enabled: root.open; }
+
+        VerticalLayout {
+            padding: 16px;
+            spacing: 10px;
+
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.form.is-new ? "New server" : "Edit server config";
+                    font-size: 16px;
+                    font-weight: 600;
+                    color: Theme.text-primary;
+                    horizontal-stretch: 1;
+                    vertical-alignment: center;
+                }
+                TwineButton {
+                    label: "Close";
+                    clicked => { root.close(); }
+                }
+            }
+
+            ScrollView {
+                vertical-stretch: 1;
+                content-width: self.visible-width;
+
+                VerticalLayout {
+                    spacing: 8px;
+                    padding-right: 6px;
+                    padding-bottom: 4px;
+
+                    TwineSection {
+                        EditorTextRow { label: "Display name"; placeholder: "e.g. Finland #1"; text <=> root.d-name; }
+                        EditorTextRow { label: "Server host"; placeholder: "example.com or IP"; mono: true; text <=> root.d-server; }
+                        EditorTextRow { label: "Port"; placeholder: "443"; mono: true; text <=> root.d-port; }
+                        TwineSelectRow {
+                            label: "Protocol";
+                            options: ["VLESS", "VMess", "Trojan", "Shadowsocks", "Hysteria2", "TUIC", "WireGuard"];
+                            current-index: root.d-proto;
+                            control-width: 176px;
+                            show-divider: false;
+                            selected(i) => { root.d-proto = i; }
+                        }
+                    }
+
+                    TwineSection {
+                        EditorTextRow {
+                            label: root.d-proto == 6 ? "Private key" : (root.d-proto == 0 || root.d-proto == 1 || root.d-proto == 5 ? "UUID" : "Password");
+                            mono: true;
+                            text <=> root.d-secret;
+                        }
+                        if root.d-proto == 5 || root.d-proto == 6 : EditorTextRow {
+                            label: root.d-proto == 6 ? "Peer public key" : "Password";
+                            mono: true;
+                            text <=> root.d-extra-secret;
+                        }
+                        if root.d-proto == 0 : EditorTextRow {
+                            label: "Flow";
+                            placeholder: "xtls-rprx-vision (optional)";
+                            mono: true;
+                            text <=> root.d-flow;
+                        }
+                        if root.d-proto == 1 || root.d-proto == 3 || root.d-proto == 0 : EditorTextRow {
+                            label: root.d-proto == 0 ? "Encryption" : "Cipher / Method";
+                            placeholder: root.d-proto == 0 ? "none" : (root.d-proto == 3 ? "aes-256-gcm" : "auto");
+                            mono: true;
+                            text <=> root.d-cipher;
+                            show-divider: false;
+                        }
+                        if root.d-proto == 6 : EditorTextRow {
+                            label: "Local address";
+                            placeholder: "172.16.0.2/32";
+                            mono: true;
+                            text <=> root.d-wg-addr;
+                        }
+                        if root.d-proto == 6 : EditorTextRow {
+                            label: "MTU";
+                            placeholder: "1280";
+                            mono: true;
+                            show-divider: false;
+                            text <=> root.d-wg-mtu;
+                        }
+                    }
+
+                    if root.d-proto != 6 && root.d-proto != 4 && root.d-proto != 5 : TwineSection {
+                        TwineSelectRow {
+                            label: "Transport";
+                            options: ["TCP", "WS", "gRPC", "HTTPUpgrade", "XHTTP", "mKCP"];
+                            current-index: root.d-transport;
+                            control-width: 176px;
+                            selected(i) => { root.d-transport = i; }
+                        }
+                        if root.d-transport != 0 : EditorTextRow {
+                            label: root.d-transport == 2 ? "Service name" : "Path";
+                            mono: true;
+                            show-divider: root.d-transport != 5;
+                            text <=> root.d-path;
+                        }
+                        if root.d-transport != 0 && root.d-transport != 5 : EditorTextRow {
+                            label: root.d-transport == 2 ? "Authority" : "Host header";
+                            mono: true;
+                            show-divider: root.d-transport == 4;
+                            text <=> root.d-host;
+                        }
+                        if root.d-transport == 4 : TwineSelectRow {
+                            label: "XHTTP mode";
+                            options: ["auto", "packet-up", "stream-up", "stream-one"];
+                            current-index: root.d-xhttp-mode;
+                            control-width: 176px;
+                            show-divider: false;
+                            selected(i) => { root.d-xhttp-mode = i; }
+                        }
+                    }
+
+                    if root.d-proto != 6 : TwineSection {
+                        TwineSelectRow {
+                            label: "Security";
+                            options: ["None", "TLS", "Reality"];
+                            current-index: root.d-security;
+                            control-width: 176px;
+                            show-divider: root.d-security != 0;
+                            selected(i) => { root.d-security = i; }
+                        }
+                        if root.d-security != 0 : EditorTextRow {
+                            label: "SNI";
+                            mono: true;
+                            text <=> root.d-sni;
+                        }
+                        if root.d-security != 0 : EditorTextRow {
+                            label: "Fingerprint";
+                            placeholder: "chrome";
+                            mono: true;
+                            show-divider: root.d-security == 2 || root.d-security == 1;
+                            text <=> root.d-fp;
+                        }
+                        if root.d-security == 1 : EditorTextRow {
+                            label: "ALPN (CSV)";
+                            placeholder: "h2,http/1.1";
+                            mono: true;
+                            text <=> root.d-alpn;
+                        }
+                        if root.d-security == 1 : TwineToggleRow {
+                            label: "Allow insecure TLS";
+                            checked: root.d-insecure;
+                            show-divider: false;
+                            toggled(v) => { root.d-insecure = v; }
+                        }
+                        if root.d-security == 2 : EditorTextRow {
+                            label: "Public key (pbk)";
+                            mono: true;
+                            text <=> root.d-pbk;
+                        }
+                        if root.d-security == 2 : EditorTextRow {
+                            label: "Short ID (sid)";
+                            mono: true;
+                            text <=> root.d-sid;
+                        }
+                        if root.d-security == 2 : EditorTextRow {
+                            label: "SpiderX (spx)";
+                            mono: true;
+                            show-divider: false;
+                            text <=> root.d-spx;
+                        }
+                    }
+                }
+            }
+
+            TwineDivider {}
+
+            HorizontalLayout {
+                spacing: 8px;
+
+                if !root.form.is-new : TwineButton {
+                    label: "Copy URI";
+                    clicked => { root.copy-uri(root.form.id); }
+                }
+
+                if !root.form.is-new : TwineButton {
+                    label: "Duplicate";
+                    clicked => { root.duplicate(root.form.sub-id, root.form.id); }
+                }
+
+                Rectangle { horizontal-stretch: 1; }
+
+                TwineButton {
+                    label: "Cancel";
+                    clicked => { root.close(); }
+                }
+
+                TwineButton {
+                    label: root.form.is-new ? "Create" : "Save";
+                    primary: true;
+                    clicked => {
+                        root.save({
+                            id: root.form.id,
+                            sub-id: root.form.sub-id,
+                            is-new: root.form.is-new,
+                            name: root.d-name,
+                            server: root.d-server,
+                            port: root.d-port,
+                            protocol-idx: root.d-proto,
+                            secret: root.d-secret,
+                            extra-secret: root.d-extra-secret,
+                            flow: root.d-flow,
+                            cipher: root.d-cipher,
+                            transport-idx: root.d-transport,
+                            path: root.d-path,
+                            host: root.d-host,
+                            xhttp-mode-idx: root.d-xhttp-mode,
+                            security-idx: root.d-security,
+                            sni: root.d-sni,
+                            fp: root.d-fp,
+                            pbk: root.d-pbk,
+                            sid: root.d-sid,
+                            spx: root.d-spx,
+                            alpn: root.d-alpn,
+                            insecure: root.d-insecure,
+                            wg-local-addr: root.d-wg-addr,
+                            wg-mtu: root.d-wg-mtu,
+                        });
+                    }
+                }
+            }
+        }
+    }
+}

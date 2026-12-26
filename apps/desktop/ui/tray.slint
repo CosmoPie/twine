@@ -1,0 +1,816 @@
+import { Theme } from "theme.slint";
+import { TwineCollapse, TwineSegTrack, TwineTextField } from "components.slint";
+
+export struct TrayNodeItem {
+    id: string,
+    label: string,
+    ping-text: string,
+    ping-tier: int, // 0 = muted, 1 = good, 2 = ok, 3 = bad
+    flag: image,
+    has-flag: bool,
+    icon-idx: int,  // >= 0 for global auto-select icon, -1 for regular server
+    selected: bool,
+}
+
+export struct TrayProfileItem {
+    id: string,
+    name: string,
+    active: bool,
+}
+
+component TrayAutoIcon inherits Image {
+    in property <int> icon-idx: 0;
+    in property <color> tint: Theme.text-secondary;
+
+    width: 14px;
+    height: 14px;
+    colorize: root.tint;
+    source: root.icon-idx == 1
+        ? @image-url("icons/auto-lte.svg")
+        : (root.icon-idx == 2
+            ? @image-url("icons/auto-bolt.svg")
+            : (root.icon-idx == 3
+                ? @image-url("icons/auto-shield.svg")
+                : (root.icon-idx == 4
+                    ? @image-url("icons/auto-star.svg")
+                    : (root.icon-idx == 5
+                        ? @image-url("icons/auto-layers.svg")
+                        : @image-url("icons/auto-std.svg")))));
+}
+
+component TrayModeBtn inherits Rectangle {
+    in property <string> label;
+    in property <bool> active;
+    callback clicked();
+
+    height: 24px;
+    border-radius: 5px;
+    background: touch.has-hover && !root.active
+        ? (Theme.dark-mode ? #ffffff0d : #0000000a)
+        : transparent;
+
+    animate background { duration: Theme.reduce-motion ? 0ms : 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.label;
+        font-size: 11.5px;
+        font-weight: root.active ? 600 : 500;
+        color: root.active ? Theme.ctrl-active-fg : (touch.has-hover ? Theme.text-primary : Theme.text-secondary);
+        horizontal-alignment: center;
+        vertical-alignment: center;
+
+        animate color { duration: Theme.reduce-motion ? 0ms : 180ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+component TrayServerRow inherits Rectangle {
+    in property <TrayNodeItem> item;
+    callback clicked();
+
+    height: 34px;
+    border-radius: 6px;
+    background: root.item.selected
+        ? Theme.accent-soft
+        : (touch.pressed ? Theme.bg-row-selected : (touch.has-hover ? Theme.bg-card-hover : transparent));
+
+    animate background { duration: Theme.reduce-motion ? 0ms : 130ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+    HorizontalLayout {
+        padding-left: 8px;
+        padding-right: 8px;
+        spacing: 9px;
+
+        // Fixed 20px icon/flag column so every server & auto-select row aligns cleanly
+        Rectangle {
+            width: 20px;
+            height: 14px;
+            y: (parent.height - self.height) / 2;
+            border-radius: root.item.icon-idx >= 0 ? 0px : 2.5px;
+            clip: root.item.icon-idx < 0;
+            background: transparent;
+
+            if root.item.icon-idx >= 0 : TrayAutoIcon {
+                icon-idx: root.item.icon-idx;
+                tint: root.item.selected ? Theme.accent : Theme.text-secondary;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+            }
+
+            if root.item.icon-idx < 0 && root.item.has-flag : Image {
+                source: root.item.flag;
+                width: 20px;
+                height: 14px;
+                image-fit: cover;
+            }
+
+            if root.item.icon-idx < 0 && !root.item.has-flag : Image {
+                source: @image-url("icons/servers.svg");
+                width: 14px;
+                height: 14px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                colorize: root.item.selected ? Theme.accent : Theme.text-muted;
+            }
+        }
+
+        Text {
+            text: root.item.label;
+            font-size: 12px;
+            font-weight: root.item.selected ? 600 : 400;
+            color: root.item.selected ? Theme.text-primary : Theme.text-secondary;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+
+        if root.item.ping-text != "" : Text {
+            text: root.item.ping-text;
+            font-size: 10.5px;
+            font-family: "Consolas";
+            color: root.item.ping-tier == 1
+                ? Theme.success
+                : (root.item.ping-tier == 2
+                    ? Theme.warning
+                    : (root.item.ping-tier == 3 ? Theme.danger : Theme.text-muted));
+            vertical-alignment: center;
+            horizontal-stretch: 0;
+        }
+
+        if root.item.selected : Image {
+            source: @image-url("icons/check.svg");
+            width: 13px;
+            height: 13px;
+            y: (parent.height - self.height) / 2;
+            colorize: Theme.accent;
+        }
+    }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
+export component TrayApp inherits Window {
+    in property <string> status-text: "Disconnected";
+    in property <string> mode-badge: "";
+    in property <int> status-kind: 0; // 0 = Disconnected, 1 = Working, 2 = Proxy, 3 = TUN, 4 = Mixed
+    in property <bool> is-connected: false;
+    in property <bool> is-busy: false;
+    in property <bool> is-connecting: false;
+    in property <bool> is-cancelling: false;
+    in-out property <bool> flyout-revealed: false;
+    in-out property <bool> reveal-from-top: false;
+    in-out property <int> proxy-mode: 0; // 0 = Rule, 1 = Global, 2 = Direct
+    in property <int> total-servers: 0;
+    in property <string> active-profile-name: "Default";
+    in property <[TrayNodeItem]> auto-nodes;
+    in property <[TrayNodeItem]> nodes;
+    in property <[TrayProfileItem]> profiles;
+    in-out property <string> filter-text: "";
+    in-out property <bool> profile-open: false;
+
+    callback open-window();
+    callback toggle-connect();
+    callback cancel-connect();
+    callback set-proxy-mode(int);
+    callback activate-routing-profile(string);
+    callback select-node(string);
+    callback filter-changed(string);
+    callback quit-app();
+    callback request-hide();
+
+    title: "Twine Tray";
+    width: 332px;
+    height: 492px;
+    no-frame: true;
+    always-on-top: true;
+    background: Theme.bg-sidebar;
+
+    private property <color> dot-color: root.status-kind == 1
+        ? #e59a2e
+        : (root.status-kind == 2
+            ? #3b82f6
+            : (root.status-kind == 3
+                ? #ef4444
+                : (root.status-kind == 4 ? #10b981 : #84848a)));
+
+    FocusScope {
+        width: parent.width;
+        height: parent.height;
+
+        key-pressed(event) => {
+            if (event.text == Key.Escape) {
+                root.request-hide();
+                return accept;
+            }
+            return reject;
+        }
+
+        // Replayable entrance animation on every tray open (DWM only animates the very first show)
+        reveal-shell := Rectangle {
+            private property <float> prog: root.flyout-revealed ? 1.0 : 0.0;
+            states [
+                shown when root.flyout-revealed : {
+                    prog: 1.0;
+                    in { animate prog { duration: 170ms; easing: cubic-bezier(0.16, 1, 0.3, 1); } }
+                }
+            ]
+            x: 0px;
+            y: (root.reveal-from-top ? -10px : 10px) * (1.0 - self.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
+            width: parent.width;
+            height: parent.height;
+            transform-scale: Theme.reduce-motion ? 1.0 : (0.97 + 0.03 * self.prog);
+            opacity: self.prog;
+
+        Rectangle {
+            width: parent.width;
+            height: parent.height;
+            background: Theme.bg-sidebar;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            border-radius: 10px;
+            clip: true;
+
+            VerticalLayout {
+                padding: 12px;
+                spacing: 10px;
+
+                // 1. Header: Twine icon + top-right status dot + status + Connect button
+                HorizontalLayout {
+                    spacing: 10px;
+                    height: 36px;
+
+                    Rectangle {
+                        width: 32px;
+                        height: 32px;
+                        y: (parent.height - self.height) / 2;
+                        background: transparent;
+
+                        Rectangle {
+                            width: 28px;
+                            height: 28px;
+                            x: 0px;
+                            y: 2px;
+                            border-radius: 7px;
+                            clip: true;
+
+                            Image {
+                                source: @image-url("../assets/twine-icon-256.png");
+                                width: 28px;
+                                height: 28px;
+                            }
+                        }
+
+                        // Top-right mode-colored status dot with crisp cutout halo
+                        Rectangle {
+                            width: 12px;
+                            height: 12px;
+                            x: 20px;
+                            y: 0px;
+                            border-radius: 6px;
+                            background: Theme.bg-sidebar;
+
+                            Rectangle {
+                                width: 8px;
+                                height: 8px;
+                                x: 2px;
+                                y: 2px;
+                                border-radius: 4px;
+                                background: root.dot-color;
+
+                                animate background { duration: 180ms; easing: ease-out; }
+                            }
+                        }
+                    }
+
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 1px;
+                        horizontal-stretch: 1;
+
+                        HorizontalLayout {
+                            spacing: 6px;
+                            alignment: start;
+
+                            Text {
+                                text: "Twine";
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: Theme.text-primary;
+                                vertical-alignment: center;
+                            }
+
+                            if root.mode-badge != "" : Rectangle {
+                                height: 16px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 4px;
+                                background: root.dot-color.with-alpha(0.18);
+
+                                HorizontalLayout {
+                                    padding-left: 5px;
+                                    padding-right: 5px;
+
+                                    Text {
+                                        text: root.mode-badge;
+                                        font-size: 10px;
+                                        font-weight: 600;
+                                        color: root.dot-color;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+
+                        Text {
+                            text: root.status-text;
+                            font-size: 11px;
+                            color: root.is-connected ? Theme.text-secondary : Theme.text-muted;
+                            overflow: elide;
+                        }
+                    }
+
+                    Rectangle {
+                        height: 30px;
+                        width: 96px;
+                        y: (parent.height - self.height) / 2;
+                        border-radius: 7px;
+                        background: (root.is-connected || root.is-connecting)
+                            ? (conn-touch.has-hover && !root.is-cancelling ? Theme.danger-soft : Theme.bg-card)
+                            : (conn-touch.has-hover ? Theme.accent-hover : Theme.accent);
+                        border-width: (root.is-connected || root.is-connecting) ? 1px : 0px;
+                        border-color: conn-touch.has-hover && !root.is-cancelling
+                            ? Theme.danger
+                            : (root.is-connecting && !root.is-cancelling ? Theme.warning : Theme.border-subtle);
+                        opacity: (root.is-busy && !(root.is-connecting && !root.is-cancelling)) ? 0.65 : 1.0;
+
+                        animate background { duration: 150ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                        HorizontalLayout {
+                            alignment: center;
+                            spacing: 5px;
+
+                            Image {
+                                source: @image-url("icons/power.svg");
+                                width: 12px;
+                                height: 12px;
+                                y: (parent.height - self.height) / 2;
+                                colorize: (root.is-connected || root.is-connecting)
+                                    ? (conn-touch.has-hover && !root.is-cancelling
+                                        ? Theme.danger
+                                        : (root.is-connecting && !root.is-cancelling ? Theme.warning : Theme.text-primary))
+                                    : Theme.accent-fg;
+                            }
+
+                            Text {
+                                text: root.is-cancelling
+                                    ? "Stopping"
+                                    : (root.is-connecting
+                                        ? "Cancel"
+                                        : (root.is-busy
+                                            ? "Working"
+                                            : (root.is-connected ? "Disconnect" : "Connect")));
+                                font-size: 11.5px;
+                                font-weight: 600;
+                                color: (root.is-connected || root.is-connecting)
+                                    ? (conn-touch.has-hover && !root.is-cancelling ? Theme.danger : Theme.text-primary)
+                                    : Theme.accent-fg;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        conn-touch := TouchArea {
+                            enabled: !root.is-busy || (root.is-connecting && !root.is-cancelling);
+                            mouse-cursor: (!root.is-busy || (root.is-connecting && !root.is-cancelling)) ? pointer : default;
+                            clicked => {
+                                if (root.is-connecting) {
+                                    root.cancel-connect();
+                                } else {
+                                    root.toggle-connect();
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 2. Routing Profile (ABOVE Routing Mode, with Servers right below it)
+                Rectangle {
+                    border-radius: 8px;
+                    background: Theme.bg-card;
+                    border-width: 1px;
+                    border-color: Theme.border-subtle;
+                    clip: true;
+
+                    VerticalLayout {
+                        spacing: 0px;
+
+                        Rectangle {
+                            height: 36px;
+                            background: prof-hdr-touch.has-hover ? Theme.bg-card-hover : transparent;
+
+                            animate background { duration: 130ms; easing: ease-out; }
+
+                            HorizontalLayout {
+                                padding-left: 10px;
+                                padding-right: 10px;
+                                spacing: 8px;
+
+                                Image {
+                                    source: @image-url("icons/routing.svg");
+                                    width: 14px;
+                                    height: 14px;
+                                    y: (parent.height - self.height) / 2;
+                                    colorize: Theme.accent;
+                                }
+
+                                Text {
+                                    text: "Routing Profile";
+                                    font-size: 11.5px;
+                                    color: Theme.text-muted;
+                                    vertical-alignment: center;
+                                }
+
+                                Text {
+                                    text: root.active-profile-name;
+                                    font-size: 12px;
+                                    font-weight: 600;
+                                    color: Theme.text-primary;
+                                    horizontal-alignment: right;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+
+                                Image {
+                                    source: @image-url("icons/chevron-right.svg");
+                                    width: 12px;
+                                    height: 12px;
+                                    y: (parent.height - self.height) / 2;
+                                    colorize: Theme.text-muted;
+                                    transform-rotation: root.profile-open ? 90deg : 0deg;
+
+                                    animate transform-rotation { duration: Theme.reduce-motion ? 0ms : 160ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                                }
+                            }
+
+                            prof-hdr-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => { root.profile-open = !root.profile-open; }
+                            }
+                        }
+
+                        TwineCollapse {
+                            open: root.profile-open;
+                            slide-offset: 4px;
+
+                            VerticalLayout {
+                                padding-left: 6px;
+                                padding-right: 6px;
+                                padding-bottom: 6px;
+                                spacing: 2px;
+
+                                Rectangle { height: 1px; background: Theme.border-subtle; }
+                                Rectangle { height: 3px; background: transparent; }
+
+                                if root.profiles.length == 0 : Rectangle {
+                                    height: 28px;
+                                    Text {
+                                        text: "Default";
+                                        font-size: 11.5px;
+                                        color: Theme.text-muted;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+
+                                for prof in root.profiles : Rectangle {
+                                    height: 30px;
+                                    border-radius: 6px;
+                                    background: prof.active
+                                        ? Theme.accent-soft
+                                        : (p-touch.has-hover ? Theme.bg-card-hover : transparent);
+
+                                    HorizontalLayout {
+                                        padding-left: 8px;
+                                        padding-right: 8px;
+                                        spacing: 8px;
+
+                                        Text {
+                                            text: prof.name;
+                                            font-size: 12px;
+                                            font-weight: prof.active ? 600 : 400;
+                                            color: prof.active ? Theme.text-primary : Theme.text-secondary;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                            horizontal-stretch: 1;
+                                        }
+
+                                        if prof.active : Image {
+                                            source: @image-url("icons/check.svg");
+                                            width: 13px;
+                                            height: 13px;
+                                            y: (parent.height - self.height) / 2;
+                                            colorize: Theme.accent;
+                                        }
+                                    }
+
+                                    p-touch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            root.profile-open = false;
+                                            root.activate-routing-profile(prof.id);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 3. Servers (RIGHT BELOW Routing Profile — full scrollable list with real flags & Auto-Select!)
+                Rectangle {
+                    vertical-stretch: 1;
+                    border-radius: 8px;
+                    background: Theme.bg-card;
+                    border-width: 1px;
+                    border-color: Theme.border-subtle;
+                    clip: true;
+
+                    VerticalLayout {
+                        padding: 6px;
+                        spacing: 6px;
+
+                        HorizontalLayout {
+                            padding-left: 4px;
+                            padding-right: 4px;
+                            spacing: 6px;
+                            height: 22px;
+
+                            Text {
+                                text: "Servers";
+                                font-size: 11px;
+                                font-weight: 600;
+                                color: Theme.text-muted;
+                                vertical-alignment: center;
+                            }
+
+                            Rectangle {
+                                height: 17px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 4px;
+                                background: Theme.bg-sidebar;
+
+                                HorizontalLayout {
+                                    padding-left: 5px;
+                                    padding-right: 5px;
+
+                                    Text {
+                                        text: "\{root.total-servers}";
+                                        font-size: 10.5px;
+                                        font-family: "Consolas";
+                                        color: Theme.text-secondary;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+
+                            Rectangle { horizontal-stretch: 1; }
+                        }
+
+                        if root.total-servers > 6 : TwineTextField {
+                            height: 26px;
+                            show-search-icon: true;
+                            placeholder: "Filter servers...";
+                            text <=> root.filter-text;
+                            edited(v) => { root.filter-changed(v); }
+                        }
+
+                        Rectangle {
+                            vertical-stretch: 1;
+                            clip: true;
+                            background: transparent;
+
+                            srv-flick := Flickable {
+                                x: 0px;
+                                y: 0px;
+                                width: parent.width;
+                                height: parent.height;
+                                content-width: self.width;
+                                content-height: srv-col.preferred-height;
+
+                                srv-col := VerticalLayout {
+                                    width: parent.width - (srv-flick.content-height > srv-flick.height ? 8px : 0px);
+                                    spacing: 2px;
+
+                                    if root.auto-nodes.length == 0 && root.nodes.length == 0 : Rectangle {
+                                        height: 64px;
+                                        Text {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            text: root.filter-text != ""
+                                                ? "No matching servers"
+                                                : "No servers imported";
+                                            font-size: 12px;
+                                            color: Theme.text-muted;
+                                            horizontal-alignment: center;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+
+                                    // Pinned Global Auto-Select buttons at the very top when enabled
+                                    for auto in root.auto-nodes : TrayServerRow {
+                                        item: auto;
+                                        clicked => { root.select-node(auto.id); }
+                                    }
+
+                                    if root.auto-nodes.length > 0 && root.nodes.length > 0 : Rectangle {
+                                        height: 7px;
+                                        background: transparent;
+
+                                        Rectangle {
+                                            x: 6px;
+                                            y: 3px;
+                                            width: parent.width - 12px;
+                                            height: 1px;
+                                            background: Theme.border-subtle;
+                                        }
+                                    }
+
+                                    // All non-archived servers with real country flags
+                                    for node in root.nodes : TrayServerRow {
+                                        item: node;
+                                        clicked => { root.select-node(node.id); }
+                                    }
+                                }
+                            }
+
+                            // Sleek draggable overlay scrollbar
+                            if srv-flick.content-height > srv-flick.height : Rectangle {
+                                property <length> max-scroll: max(1px, srv-flick.content-height - srv-flick.height);
+                                property <length> track-h: parent.height;
+                                property <length> thumb-h: max(24px, self.track-h * (srv-flick.height / srv-flick.content-height));
+                                property <length> thumb-y: clamp(-srv-flick.content-y / self.max-scroll, 0.0, 1.0) * (self.track-h - self.thumb-h);
+                                property <length> drag-start-y: 0px;
+                                property <length> drag-start-vp: 0px;
+
+                                x: parent.width - 6px;
+                                y: self.thumb-y;
+                                width: 5px;
+                                height: self.thumb-h;
+                                border-radius: 2.5px;
+                                background: sb-touch.pressed || sb-touch.has-hover ? Theme.text-muted : Theme.border-strong;
+
+                                sb-touch := TouchArea {
+                                    mouse-cursor: pointer;
+                                    pointer-event(ev) => {
+                                        if (ev.kind == PointerEventKind.down) {
+                                            parent.drag-start-y = self.mouse-y + parent.y;
+                                            parent.drag-start-vp = srv-flick.content-y;
+                                        }
+                                    }
+                                    moved => {
+                                        if (self.pressed && parent.track-h > parent.thumb-h) {
+                                            srv-flick.content-y = clamp(
+                                                parent.drag-start-vp - ((self.mouse-y + parent.y - parent.drag-start-y) / (parent.track-h - parent.thumb-h)) * parent.max-scroll,
+                                                -parent.max-scroll,
+                                                0px
+                                            );
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 4. Routing Mode (BELOW Routing Profile & Servers — smooth 3-way sliding track)
+                HorizontalLayout {
+                    spacing: 10px;
+                    height: 30px;
+
+                    Text {
+                        text: "Routing";
+                        font-size: 11.5px;
+                        font-weight: 500;
+                        color: Theme.text-muted;
+                        vertical-alignment: center;
+                        horizontal-stretch: 0;
+                    }
+
+                    TwineSegTrack {
+                        width: 245px;
+                        height: 30px;
+                        horizontal-stretch: 0;
+                        count: 3;
+                        sliding-thumb: true;
+                        active-index: root.proxy-mode;
+
+                        TrayModeBtn {
+                            width: 79px;
+                            horizontal-stretch: 0;
+                            label: "Rule";
+                            active: root.proxy-mode == 0;
+                            clicked => {
+                                if (root.proxy-mode != 0) {
+                                    root.proxy-mode = 0;
+                                    root.set-proxy-mode(0);
+                                }
+                            }
+                        }
+                        TrayModeBtn {
+                            width: 79px;
+                            horizontal-stretch: 0;
+                            label: "Global";
+                            active: root.proxy-mode == 1;
+                            clicked => {
+                                if (root.proxy-mode != 1) {
+                                    root.proxy-mode = 1;
+                                    root.set-proxy-mode(1);
+                                }
+                            }
+                        }
+                        TrayModeBtn {
+                            width: 79px;
+                            horizontal-stretch: 0;
+                            label: "Direct";
+                            active: root.proxy-mode == 2;
+                            clicked => {
+                                if (root.proxy-mode != 2) {
+                                    root.proxy-mode = 2;
+                                    root.set-proxy-mode(2);
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // 5. Footer: centered Open Twine & Quit actions
+                HorizontalLayout {
+                    spacing: 8px;
+                    height: 32px;
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: 7px;
+                        background: open-touch.has-hover ? Theme.bg-card-hover : Theme.bg-card;
+                        border-width: 1px;
+                        border-color: Theme.border-subtle;
+
+                        animate background { duration: 140ms; easing: ease-out; }
+
+                        Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: "Open Twine";
+                            font-size: 12px;
+                            font-weight: 500;
+                            color: Theme.text-primary;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        open-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.open-window(); }
+                        }
+                    }
+
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        border-radius: 7px;
+                        background: quit-touch.has-hover ? Theme.danger-soft : Theme.bg-card;
+                        border-width: 1px;
+                        border-color: quit-touch.has-hover ? Theme.danger : Theme.border-subtle;
+
+                        animate background { duration: 140ms; easing: ease-out; }
+                        animate border-color { duration: 140ms; easing: ease-out; }
+
+                        Text {
+                            width: parent.width;
+                            height: parent.height;
+                            text: "Quit";
+                            font-size: 12px;
+                            font-weight: 500;
+                            color: quit-touch.has-hover ? Theme.danger : Theme.text-secondary;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+
+                        quit-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.quit-app(); }
+                        }
+                    }
+                }
+            }
+        }
+        } // end reveal-shell
+    }
+}

@@ -1,0 +1,145 @@
+import { ScrollView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { AppData, Logic } from "../globals.slint";
+import {
+    TwinePageHeader, TwineSection, TwineButton, TwineSegButton, TwineCollapse, TwineSegTrack,
+} from "../components.slint";
+
+export component RawJsonView inherits VerticalLayout {
+    in property <bool> show-back: false;
+    callback back-clicked();
+
+    padding-left: 20px;
+    padding-right: 10px;
+    padding-top: 16px;
+    padding-bottom: 12px;
+    spacing: 10px;
+
+    private property <int> selected-core: 0; // 0 = sing-box, 1 = xray
+
+    TwinePageHeader {
+        title: "Raw JSON";
+        subtitle: AppData.raw-engine-summary + "  ·  Secrets redacted";
+
+        if root.show-back : TwineButton {
+            label: "Back";
+            clicked => { root.back-clicked(); }
+        }
+    }
+
+    // Wrapping action bar (zero clipping at 740px)
+    HorizontalLayout {
+        padding-right: 12px;
+
+        FlexboxLayout {
+            spacing: 8px;
+            horizontal-stretch: 1;
+
+            if AppData.raw-has-singbox && AppData.raw-has-xray : TwineSegTrack {
+                count: 2;
+                sliding-thumb: true;
+                active-index: root.selected-core;
+                width: 212px;
+
+                TwineSegButton {
+                    width: 103px;
+                    horizontal-stretch: 0;
+                    show-active-bg: false;
+                    label: "sing-box JSON";
+                    active: root.selected-core == 0;
+                    clicked => { root.selected-core = 0; }
+                }
+                TwineSegButton {
+                    width: 103px;
+                    horizontal-stretch: 0;
+                    show-active-bg: false;
+                    label: "Xray JSON";
+                    active: root.selected-core == 1;
+                    clicked => { root.selected-core = 1; }
+                }
+            }
+
+            TwineButton {
+                label: "Refresh";
+                clicked => { Logic.refresh-raw-preview(); }
+            }
+            TwineButton {
+                label: "Validate";
+                primary: true;
+                clicked => { Logic.validate-raw-preview(); }
+            }
+            TwineButton {
+                min-width: 96px;
+                label: AppData.raw-copy-status != "" ? AppData.raw-copy-status : "Copy JSON";
+                clicked => {
+                    Logic.copy-raw-json(
+                        AppData.raw-has-singbox && (root.selected-core == 0 || !AppData.raw-has-xray) ? 0 : 1
+                    );
+                }
+            }
+        }
+    }
+
+    // Real-binary validation banner (animated TwineCollapse)
+    TwineCollapse {
+        open: AppData.raw-validation-msg != "";
+        slide-offset: 4px;
+
+        HorizontalLayout {
+            padding-right: 12px;
+
+            Rectangle {
+                border-radius: 8px;
+                background: AppData.raw-validation-ok ? Theme.success-soft : Theme.danger-soft;
+
+                HorizontalLayout {
+                    padding: 10px;
+                    Text {
+                        text: AppData.raw-validation-msg;
+                        font-size: 11.5px;
+                        font-family: "Consolas";
+                        color: AppData.raw-validation-ok ? Theme.success : Theme.danger;
+                        wrap: word-wrap;
+                        horizontal-stretch: 1;
+                    }
+                }
+            }
+        }
+    }
+
+    // Read-only formatted JSON viewer inside shared TwineSection card
+    HorizontalLayout {
+        padding-right: 12px;
+        vertical-stretch: 1;
+
+        TwineSection {
+            horizontal-stretch: 1;
+            vertical-stretch: 1;
+            background: Theme.bg-input;
+
+            ScrollView {
+                vertical-stretch: 1;
+                content-width: self.visible-width;
+
+                VerticalLayout {
+                    padding: 12px;
+                    alignment: start;
+
+                    TextInput {
+                        read-only: true;
+                        single-line: false;
+                        wrap: word-wrap;
+                        font-family: "Consolas";
+                        font-size: 11.5px;
+                        color: Theme.text-primary;
+                        selection-background-color: Theme.accent-soft;
+                        selection-foreground-color: Theme.text-primary;
+                        text: AppData.raw-has-singbox && (root.selected-core == 0 || !AppData.raw-has-xray)
+                            ? AppData.raw-singbox-json
+                            : (AppData.raw-has-xray ? AppData.raw-xray-json : "// Import and select a server to inspect the compiled JSON configuration.");
+                    }
+                }
+            }
+        }
+    }
+}

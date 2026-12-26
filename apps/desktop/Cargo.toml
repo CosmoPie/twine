@@ -1,0 +1,30 @@
+[package]
+name = "twine-desktop"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+description.workspace = true
+repository.workspace = true
+
+[[bin]]
+name = "twine"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+image.workspace = true
+qrcode.workspace = true
+raw-window-handle.workspace = true
+slint.workspace = true
+tokio.workspace = true
+twine-core.workspace = true
+twine-win.workspace = true
+uuid.workspace = true
+
+[build-dependencies]
+slint-build.workspace = true
