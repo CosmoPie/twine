@@ -40,6 +40,10 @@ All contributions must preserve Twine's core invariants:
 3. Ensure `cargo fmt --all -- --check`, `cargo clippy --workspace --all-targets -- -D warnings`, and `cargo test --workspace` all exit with `0`.
 4. Open a Pull Request describing the motivation, changes, and verification steps.
 
+## Acknowledgments
+
+Parts of this project were developed, audited, and prepared for release with assistance from **Google Antigravity** and **Gemini**.
+
 ## Licensing
 
 By contributing to Twine, you agree that your contributions will be licensed under the project's license (**`GPL-3.0-only`** — see [LICENSE](LICENSE)).

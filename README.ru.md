@@ -140,6 +140,13 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 
 
 ---
 
+## Участники и благодарности
+
+- **CosmoPie** — создатель и мейнтейнер проекта.
+- **Google Antigravity** и **Gemini** — ИИ-ассистенты при разработке, аудите безопасности, рефакторинге и подготовке релизов.
+
+---
+
 ## Лицензия
 
 Twine распространяется под лицензией **GNU General Public License v3.0 only (`GPL-3.0-only`)**.
