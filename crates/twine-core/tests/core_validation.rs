@@ -719,3 +719,206 @@ fn validates_xray_ipv6_doh_and_rejects_removed_allow_insecure() {
     };
     validate_singbox(&singbox_config);
 }
+
+#[test]
+fn validates_pure_tun_gvisor_ipv4_and_logical_or_rules() {
+    use twine_core::model::{DnsStrategy, RuleSetFormat, RuleSetRef};
+
+    let vless = sample_vless_reality_node();
+
+    // 1. Pure TUN + PreferIpv4: gvisor, mtu 9000, endpoint_independent_nat, IPv4-only address,
+    //    find_process: true, raw port 53 hijack-dns, AAAA NOERROR, Direct DNS mirroring in RealIP.
+    let mut ru_rule = RoutingRule::new("Ru", RuleAction::Direct);
+    ru_rule.domains = vec!["playerok.com".to_owned()];
+    ru_rule.domain_suffixes = vec!["ya.ru".to_owned(), "music.yandex.ru".to_owned()];
+    ru_rule.geosite_tags = vec!["category-ru".to_owned()];
+    ru_rule.geoip_tags = vec!["ru".to_owned()];
+
+    let mut ctx = BuildContext {
+        inbound_mode: InboundMode::Tun,
+        proxy_mode: ProxyMode::Rule,
+        ..BuildContext::default()
+    };
+    ctx.dns.strategy = DnsStrategy::PreferIpv4;
+    ctx.dns.tun_dns_mode = TunDnsMode::RealIp;
+    ctx.routing.rules.push(ru_rule.clone());
+    ctx.routing.final_action = RuleAction::Direct;
+
+    // Create two tiny real compiled .srs rule-sets so `sing-box check` can load them.
+    let tmp_dir = std::env::temp_dir().join(format!("twine-or-test-{}", std::process::id()));
+    std::fs::create_dir_all(&tmp_dir).expect("create tmp dir");
+    let gs_srs = tmp_dir.join("geosite-dat-category-ru.srs");
+    let gi_srs = tmp_dir.join("geoip-dat-ru.srs");
+    for (out, src) in [
+        (
+            &gs_srs,
+            r#"{"version":3,"rules":[{"domain_suffix":["ru"]}]}"#,
+        ),
+        (
+            &gi_srs,
+            r#"{"version":3,"rules":[{"ip_cidr":["77.88.0.0/16"]}]}"#,
+        ),
+    ] {
+        let mut child = Command::new(cores_dir().join("sing-box.exe"))
+            .args(["rule-set", "compile", "-o"])
+            .arg(out)
+            .arg("stdin")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("spawn sing-box rule-set compile");
+        child
+            .stdin
+            .as_mut()
+            .expect("stdin")
+            .write_all(src.as_bytes())
+            .expect("write srs json");
+        let status = child.wait().expect("wait compile");
+        assert!(status.success(), "compile srs failed for {}", out.display());
+    }
+
+    ctx.routing.rule_sets.push(RuleSetRef {
+        tag: "geosite-dat-category-ru".to_owned(),
+        format: RuleSetFormat::Srs,
+        local_path: gs_srs.clone(),
+    });
+    ctx.routing.rule_sets.push(RuleSetRef {
+        tag: "geoip-dat-ru".to_owned(),
+        format: RuleSetFormat::Srs,
+        local_path: gi_srs.clone(),
+    });
+
+    let ExecutionPlan::SingBoxOnly { singbox_config, .. } =
+        TandemPlanner::plan(&vless, CoreMode::Auto, &ctx).expect("plan pure tun gvisor")
+    else {
+        panic!("expected SingBoxOnly");
+    };
+
+    assert_eq!(singbox_config["inbounds"][0]["stack"], "gvisor");
+    assert_eq!(singbox_config["inbounds"][0]["mtu"], 9000);
+    assert_eq!(
+        singbox_config["inbounds"][0]["endpoint_independent_nat"],
+        true
+    );
+    assert_eq!(
+        singbox_config["inbounds"][0]["address"],
+        serde_json::json!(["172.19.0.1/30"])
+    );
+    assert_eq!(singbox_config["route"]["find_process"], true);
+
+    let route_rules = singbox_config["route"]["rules"]
+        .as_array()
+        .expect("route.rules");
+    assert!(
+        route_rules
+            .iter()
+            .any(|r| r["protocol"] == "dns" && r["action"] == "hijack-dns"),
+        "missing protocol dns hijack-dns rule"
+    );
+    assert!(
+        route_rules
+            .iter()
+            .any(|r| r["port"] == 53 && r["action"] == "hijack-dns"),
+        "missing raw port 53 hijack-dns rule"
+    );
+
+    let logical_ru = route_rules
+        .iter()
+        .find(|r| r["type"] == "logical" && r["mode"] == "or" && r["outbound"] == "direct")
+        .expect("expected logical OR rule for multi-matcher Ru rule");
+    let sub_rules = logical_ru["rules"].as_array().expect("logical sub rules");
+    assert!(sub_rules.iter().any(|r| r.get("domain").is_some()));
+    assert!(sub_rules.iter().any(|r| r.get("domain_suffix").is_some()));
+    assert!(sub_rules.iter().any(|r| {
+        r.get("rule_set")
+            == Some(&serde_json::json!([
+                "geosite-dat-category-ru",
+                "geoip-dat-ru"
+            ]))
+    }));
+
+    let dns_rules = singbox_config["dns"]["rules"].as_array().expect("dns.rules");
+    assert!(
+        dns_rules
+            .iter()
+            .any(|r| r["query_type"] == serde_json::json!(["AAAA"])
+                && r["action"] == "predefined"
+                && r["rcode"] == "NOERROR"),
+        "expected AAAA NOERROR suppression for IPv4-preferred TUN"
+    );
+    assert!(
+        dns_rules
+            .iter()
+            .any(|r| r["domain"] == serde_json::json!(["playerok.com"])
+                && r["server"] == "dns-direct"),
+        "expected Direct rule domains mirrored to dns-direct in RealIP mode"
+    );
+    assert!(
+        dns_rules
+            .iter()
+            .any(|r| r["rule_set"] == serde_json::json!(["geosite-dat-category-ru"])
+                && r["server"] == "dns-direct"),
+        "expected Direct rule geosite mirrored to dns-direct"
+    );
+
+    validate_singbox(&singbox_config);
+    let _ = std::fs::remove_dir_all(&tmp_dir);
+
+    // 2. PreferIpv6 keeps dual-stack TUN address and does NOT suppress AAAA.
+    let mut v6_ctx = BuildContext {
+        inbound_mode: InboundMode::Tun,
+        proxy_mode: ProxyMode::Rule,
+        ..BuildContext::default()
+    };
+    v6_ctx.dns.strategy = DnsStrategy::PreferIpv6;
+    let ExecutionPlan::SingBoxOnly {
+        singbox_config: v6_cfg,
+        ..
+    } = TandemPlanner::plan(&vless, CoreMode::Auto, &v6_ctx).expect("plan tun v6")
+    else {
+        panic!("expected SingBoxOnly");
+    };
+    assert_eq!(
+        v6_cfg["inbounds"][0]["address"],
+        serde_json::json!(["172.19.0.1/30", "fdfe:dcba:9876::1/126"])
+    );
+    assert!(
+        v6_cfg["dns"]["rules"]
+            .as_array()
+            .expect("dns.rules")
+            .iter()
+            .all(|r| r.get("query_type").is_none()),
+        "PreferIpv6 must not suppress AAAA queries"
+    );
+    validate_singbox(&v6_cfg);
+
+    // 3. Xray splits domain + ip matchers in one RoutingRule into two separate OR rules.
+    let mut xr_ctx = BuildContext::default();
+    xr_ctx.routing.rules.push(ru_rule);
+    let ExecutionPlan::XrayOnly { xray_config } =
+        TandemPlanner::plan(&vless, CoreMode::Xray, &xr_ctx).expect("plan xray split or rule")
+    else {
+        panic!("expected XrayOnly");
+    };
+    let xr_rules = xray_config["routing"]["rules"]
+        .as_array()
+        .expect("xray routing.rules");
+    assert!(
+        xr_rules
+            .iter()
+            .all(|r| !(r.get("domain").is_some() && r.get("ip").is_some())),
+        "Xray must split domain and ip matchers into separate OR rules"
+    );
+    assert!(
+        xr_rules
+            .iter()
+            .any(|r| r.get("domain").is_some() && r["outboundTag"] == "direct")
+    );
+    assert!(
+        xr_rules
+            .iter()
+            .any(|r| r["ip"] == serde_json::json!(["geoip:ru"]) && r["outboundTag"] == "direct")
+    );
+    validate_xray(&xray_config);
+}

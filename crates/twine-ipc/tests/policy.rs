@@ -335,3 +335,59 @@ fn real_planner_outputs_across_modes_pass_service_security_policy() {
         }
     }
 }
+
+#[test]
+fn gvisor_tun_logical_or_and_compiled_srs_pass_service_security_policy() {
+    use twine_core::builder::{BuildContext, TandemPlanner};
+    use twine_core::model::{
+        CoreMode, InboundMode, Node, Protocol, ProxyMode, RoutingRule, RuleAction, RuleSetFormat,
+        RuleSetRef, Security, TlsConfig, Transport,
+    };
+
+    let vless = Node::new(
+        "VLESS",
+        "198.51.100.10",
+        443,
+        Protocol::Vless {
+            uuid: "00000000-0000-0000-0000-000000000001".to_owned(),
+            flow: None,
+            encryption: Some("none".to_owned()),
+        },
+        Transport::default(),
+        Security::Tls(TlsConfig {
+            server_name: Some("vless.example.com".to_owned()),
+            ..TlsConfig::default()
+        }),
+    );
+
+    let mut rule = RoutingRule::new("Ru", RuleAction::Direct);
+    rule.domains = vec!["playerok.com".to_owned()];
+    rule.domain_suffixes = vec!["ya.ru".to_owned()];
+    rule.geosite_tags = vec!["category-ru".to_owned()];
+    rule.geoip_tags = vec!["ru".to_owned()];
+
+    let mut ctx = BuildContext {
+        inbound_mode: InboundMode::Tun,
+        proxy_mode: ProxyMode::Rule,
+        ..BuildContext::default()
+    };
+    ctx.routing.rules.push(rule);
+    ctx.routing.rule_sets.push(RuleSetRef {
+        tag: "geosite-dat-category-ru".to_owned(),
+        format: RuleSetFormat::Srs,
+        local_path: std::path::PathBuf::from(
+            r"C:\Users\Test\AppData\Local\Twine\rules\compiled\geosite-dat-category-ru.srs",
+        ),
+    });
+    ctx.routing.rule_sets.push(RuleSetRef {
+        tag: "geoip-dat-ru".to_owned(),
+        format: RuleSetFormat::Srs,
+        local_path: std::path::PathBuf::from(
+            r"C:\Users\Test\AppData\Local\Twine\rules\compiled\geoip-dat-ru.srs",
+        ),
+    });
+
+    let plan = TandemPlanner::plan(&vless, CoreMode::Auto, &ctx).expect("compile gvisor plan");
+    let wire = ServiceStartPlan::from(&plan);
+    validate_plan_security(&wire).expect("gvisor TUN + logical OR + compiled .srs must pass policy");
+}

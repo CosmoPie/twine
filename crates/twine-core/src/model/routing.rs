@@ -129,6 +129,8 @@ impl RoutingRule {
             || !self.domain_keywords.is_empty()
             || !self.ip_cidrs.is_empty()
             || !self.rule_sets.is_empty()
+            || !self.geosite_tags.is_empty()
+            || !self.geoip_tags.is_empty()
             || !self.process_names.is_empty()
             || !self.process_paths.is_empty()
             || !self.android_packages.is_empty()

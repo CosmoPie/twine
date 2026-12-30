@@ -1,14 +1,15 @@
 //! `sing-box v1.14.10` configuration builder (zero `cache_file`, modern 1.14 DNS/route syntax, enhanced TUN anti-loop).
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::net::IpAddr;
+use std::path::Path;
 
 use serde_json::{Map, Value, json};
 
 use crate::error::BuildError;
 use crate::model::{
-    InboundMode, Node, Protocol, ProxyMode, RoutingPreset, RoutingRule, RuleAction, RuleSetFormat,
-    Security, Transport, TunDnsMode,
+    DnsStrategy, InboundMode, Node, Protocol, ProxyMode, RoutingPreset, RoutingRule, RuleAction,
+    RuleSetFormat, Security, Transport, TunDnsMode,
 };
 
 use super::planner::{BuildContext, LocalSocksEndpoint};
@@ -83,7 +84,16 @@ impl SingBoxConfigBuilder {
             .into_iter()
             .collect();
 
-        let dns = build_dns(ctx, proxy_tag, &server_domains);
+        let (installed_srs_tags, srs_paths) = collect_installed_srs(ctx);
+        let mut referenced_srs_tags = BTreeSet::new();
+
+        let dns = build_dns(
+            ctx,
+            proxy_tag,
+            &server_domains,
+            &installed_srs_tags,
+            &mut referenced_srs_tags,
+        );
         let inbounds = build_inbounds(ctx, &exclude_cidrs);
         let mut endpoints = Vec::new();
         let mut outbounds = Vec::new();
@@ -98,7 +108,15 @@ impl SingBoxConfigBuilder {
             "type": "direct",
             "tag": TAG_DIRECT
         }));
-        let route = build_route(ctx, proxy_tag, is_tandem, &exclude_cidrs)?;
+        let route = build_route(
+            ctx,
+            proxy_tag,
+            is_tandem,
+            &exclude_cidrs,
+            &installed_srs_tags,
+            &srs_paths,
+            &mut referenced_srs_tags,
+        )?;
 
         // Zero SSD wear: `experimental.cache_file` is intentionally NEVER emitted,
         // and `log.output` is omitted so logs stream strictly to stdout/stderr -> RAM ring buffer.
@@ -189,9 +207,26 @@ impl SingBoxConfigBuilder {
         let server_domains: Vec<&str> = domain_set.into_iter().collect();
         let exclude_cidrs: Vec<String> = cidr_set.into_iter().collect();
 
-        let dns = build_dns(ctx, TAG_PROXY, &server_domains);
+        let (installed_srs_tags, srs_paths) = collect_installed_srs(ctx);
+        let mut referenced_srs_tags = BTreeSet::new();
+
+        let dns = build_dns(
+            ctx,
+            TAG_PROXY,
+            &server_domains,
+            &installed_srs_tags,
+            &mut referenced_srs_tags,
+        );
         let inbounds = build_inbounds(ctx, &exclude_cidrs);
-        let route = build_route(ctx, TAG_PROXY, false, &exclude_cidrs)?;
+        let route = build_route(
+            ctx,
+            TAG_PROXY,
+            false,
+            &exclude_cidrs,
+            &installed_srs_tags,
+            &srs_paths,
+            &mut referenced_srs_tags,
+        )?;
 
         let mut root = json!({
             "log": {
@@ -325,8 +360,75 @@ fn parse_doh_endpoint(raw: &str) -> (String, Option<u16>, Option<String>) {
     (strip_ip_brackets(trimmed).to_owned(), None, None)
 }
 
+/// Normalizes a `geosite:` or `geoip:` tag into its local compiled `.srs` rule-set tag.
+#[must_use]
+pub fn geo_compiled_tag(is_geoip: bool, raw_tag: &str) -> String {
+    let prefix = if is_geoip {
+        "geoip-dat-"
+    } else {
+        "geosite-dat-"
+    };
+    let normalized: String = raw_tag
+        .trim()
+        .to_ascii_lowercase()
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '-' | '_' | '@') {
+                c
+            } else {
+                '-'
+            }
+        })
+        .collect();
+    format!("{prefix}{normalized}")
+}
+
+/// Resolves a `geosite:` or `geoip:` tag against the set of installed local `.srs` rule-set tags.
+#[must_use]
+pub fn resolve_geo_ruleset_tag(
+    is_geoip: bool,
+    raw_tag: &str,
+    installed: &BTreeSet<String>,
+) -> Option<String> {
+    let compiled = geo_compiled_tag(is_geoip, raw_tag);
+    if installed.contains(&compiled) {
+        return Some(compiled);
+    }
+    let lower = raw_tag.trim().to_ascii_lowercase();
+    let curated = if is_geoip {
+        format!("geoip-{lower}")
+    } else {
+        format!("geosite-{lower}")
+    };
+    if installed.contains(&curated) {
+        return Some(curated);
+    }
+    if !is_geoip && lower == "category-ru" && installed.contains("geosite-ru") {
+        return Some("geosite-ru".to_owned());
+    }
+    None
+}
+
+fn collect_installed_srs(ctx: &BuildContext) -> (BTreeSet<String>, BTreeMap<String, &Path>) {
+    let mut tags = BTreeSet::new();
+    let mut paths = BTreeMap::new();
+    for rs in &ctx.routing.rule_sets {
+        if rs.format == RuleSetFormat::Srs {
+            tags.insert(rs.tag.clone());
+            paths.insert(rs.tag.clone(), rs.local_path.as_path());
+        }
+    }
+    (tags, paths)
+}
+
 #[allow(clippy::too_many_lines)]
-fn build_dns(ctx: &BuildContext, proxy_tag: &str, server_domains: &[&str]) -> Value {
+fn build_dns(
+    ctx: &BuildContext,
+    proxy_tag: &str,
+    server_domains: &[&str],
+    installed_srs_tags: &BTreeSet<String>,
+    referenced_srs_tags: &mut BTreeSet<String>,
+) -> Value {
     let (direct_host, _, _) = parse_doh_endpoint(&ctx.dns.direct_server);
     let direct_is_ip = direct_host.parse::<IpAddr>().is_ok();
 
@@ -367,8 +469,8 @@ fn build_dns(ctx: &BuildContext, proxy_tag: &str, server_domains: &[&str]) -> Va
     servers.push(Value::Object(direct_dns));
     servers.push(Value::Object(remote_dns));
 
-    let use_fakeip = matches!(ctx.inbound_mode, InboundMode::Tun | InboundMode::Mixed)
-        && matches!(ctx.dns.tun_dns_mode, TunDnsMode::FakeIp);
+    let use_tun = matches!(ctx.inbound_mode, InboundMode::Tun | InboundMode::Mixed);
+    let use_fakeip = use_tun && matches!(ctx.dns.tun_dns_mode, TunDnsMode::FakeIp);
 
     if use_fakeip {
         servers.push(json!({
@@ -380,6 +482,19 @@ fn build_dns(ctx: &BuildContext, proxy_tag: &str, server_domains: &[&str]) -> Va
     }
 
     let mut rules = Vec::new();
+    // Avoid IPv6 blackhole resets on IPv4-only Windows networks when TUN runs IPv4-only.
+    if use_tun
+        && matches!(
+            ctx.dns.strategy,
+            DnsStrategy::PreferIpv4 | DnsStrategy::Ipv4Only
+        )
+    {
+        rules.push(json!({
+            "query_type": ["AAAA"],
+            "action": "predefined",
+            "rcode": "NOERROR"
+        }));
+    }
     if !server_domains.is_empty() {
         rules.push(json!({
             "domain": server_domains,
@@ -403,34 +518,49 @@ fn build_dns(ctx: &BuildContext, proxy_tag: &str, server_domains: &[&str]) -> Va
         }));
     }
 
-    // Mirror enabled user `Direct` domain rules into DNS rules before FakeIP catch-all
-    // so direct domains resolve to real IPs instead of synthetic FakeIP addresses.
-    if use_fakeip && ctx.proxy_mode == ProxyMode::Rule {
+    // Mirror enabled user `Direct` domain & geosite matchers into separate DNS rules
+    // (acts as logical OR and works in both RealIP and FakeIP before the FakeIP catch-all).
+    if ctx.proxy_mode == ProxyMode::Rule {
         for user_rule in &ctx.routing.rules {
             if !user_rule.enabled || user_rule.action != RuleAction::Direct {
                 continue;
             }
-            let mut dns_rule = Map::new();
-            let mut has_matcher = false;
             if !user_rule.domains.is_empty() {
-                dns_rule.insert("domain".to_owned(), json!(user_rule.domains));
-                has_matcher = true;
+                rules.push(json!({
+                    "domain": user_rule.domains,
+                    "action": "route",
+                    "server": TAG_DNS_DIRECT
+                }));
             }
             if !user_rule.domain_suffixes.is_empty() {
-                dns_rule.insert("domain_suffix".to_owned(), json!(user_rule.domain_suffixes));
-                has_matcher = true;
+                rules.push(json!({
+                    "domain_suffix": user_rule.domain_suffixes,
+                    "action": "route",
+                    "server": TAG_DNS_DIRECT
+                }));
             }
             if !user_rule.domain_keywords.is_empty() {
-                dns_rule.insert(
-                    "domain_keyword".to_owned(),
-                    json!(user_rule.domain_keywords),
-                );
-                has_matcher = true;
+                rules.push(json!({
+                    "domain_keyword": user_rule.domain_keywords,
+                    "action": "route",
+                    "server": TAG_DNS_DIRECT
+                }));
             }
-            if has_matcher {
-                dns_rule.insert("action".to_owned(), json!("route"));
-                dns_rule.insert("server".to_owned(), json!(TAG_DNS_DIRECT));
-                rules.push(Value::Object(dns_rule));
+            let mut direct_geosite_rs = Vec::new();
+            for tag in &user_rule.geosite_tags {
+                if let Some(resolved) = resolve_geo_ruleset_tag(false, tag, installed_srs_tags)
+                    && !direct_geosite_rs.contains(&resolved)
+                {
+                    referenced_srs_tags.insert(resolved.clone());
+                    direct_geosite_rs.push(resolved);
+                }
+            }
+            if !direct_geosite_rs.is_empty() {
+                rules.push(json!({
+                    "rule_set": direct_geosite_rs,
+                    "action": "route",
+                    "server": TAG_DNS_DIRECT
+                }));
             }
         }
     }
@@ -465,18 +595,23 @@ fn build_inbounds(ctx: &BuildContext, exclude_cidrs: &[String]) -> Value {
             "listen_port": ctx.mixed_port
         })
     };
+    let tun_addresses = match ctx.dns.strategy {
+        DnsStrategy::PreferIpv4 | DnsStrategy::Ipv4Only => json!(["172.19.0.1/30"]),
+        DnsStrategy::PreferIpv6 | DnsStrategy::Ipv6Only => {
+            json!(["172.19.0.1/30", "fdfe:dcba:9876::1/126"])
+        }
+    };
     let tun_inbound = || {
         let mut tun = Map::new();
         tun.insert("type".to_owned(), json!("tun"));
         tun.insert("tag".to_owned(), json!("tun-in"));
         tun.insert("interface_name".to_owned(), json!("twine-tun0"));
-        tun.insert(
-            "address".to_owned(),
-            json!(["172.19.0.1/30", "fdfe:dcba:9876::1/126"]),
-        );
+        tun.insert("address".to_owned(), tun_addresses.clone());
+        tun.insert("mtu".to_owned(), json!(9000));
         tun.insert("auto_route".to_owned(), json!(true));
         tun.insert("strict_route".to_owned(), json!(true));
-        tun.insert("stack".to_owned(), json!("mixed"));
+        tun.insert("stack".to_owned(), json!("gvisor"));
+        tun.insert("endpoint_independent_nat".to_owned(), json!(true));
         if !exclude_cidrs.is_empty() {
             tun.insert("route_exclude_address".to_owned(), json!(exclude_cidrs));
         }
@@ -495,10 +630,14 @@ fn build_route(
     proxy_tag: &str,
     is_tandem: bool,
     exclude_cidrs: &[String],
+    installed_srs_tags: &BTreeSet<String>,
+    srs_paths: &BTreeMap<String, &Path>,
+    referenced_srs_tags: &mut BTreeSet<String>,
 ) -> Result<Value, BuildError> {
     let mut rules: Vec<Value> = vec![
         json!({ "action": "sniff" }),
         json!({ "protocol": "dns", "action": "hijack-dns" }),
+        json!({ "port": 53, "action": "hijack-dns" }),
     ];
 
     // Enhanced TUN Anti-Loop for tandem mode:
@@ -529,8 +668,6 @@ fn build_route(
         }));
     }
 
-    let mut rule_sets = Vec::new();
-
     match ctx.proxy_mode {
         ProxyMode::Direct => {
             // Direct mode routes everything directly.
@@ -543,9 +680,28 @@ fn build_route(
             }));
         }
         ProxyMode::Rule => {
-            append_rule_mode_entries(ctx, proxy_tag, &mut rules, &mut rule_sets)?;
+            append_rule_mode_entries(
+                ctx,
+                proxy_tag,
+                &mut rules,
+                installed_srs_tags,
+                referenced_srs_tags,
+            )?;
         }
     }
+
+    let rule_sets: Vec<Value> = referenced_srs_tags
+        .iter()
+        .filter_map(|tag| {
+            let path = srs_paths.get(tag)?;
+            Some(json!({
+                "type": "local",
+                "tag": tag,
+                "format": "binary",
+                "path": path.to_string_lossy()
+            }))
+        })
+        .collect();
 
     let final_outbound = match ctx.proxy_mode {
         ProxyMode::Direct => TAG_DIRECT,
@@ -558,6 +714,9 @@ fn build_route(
 
     let mut route = Map::new();
     route.insert("auto_detect_interface".to_owned(), json!(true));
+    if matches!(ctx.inbound_mode, InboundMode::Tun | InboundMode::Mixed) {
+        route.insert("find_process".to_owned(), json!(true));
+    }
     route.insert("default_domain_resolver".to_owned(), json!(TAG_DNS_DIRECT));
     route.insert("rules".to_owned(), Value::Array(rules));
     if !rule_sets.is_empty() {
@@ -571,7 +730,8 @@ fn append_rule_mode_entries(
     ctx: &BuildContext,
     proxy_tag: &str,
     rules: &mut Vec<Value>,
-    rule_sets: &mut Vec<Value>,
+    installed_srs_tags: &BTreeSet<String>,
+    referenced_srs_tags: &mut BTreeSet<String>,
 ) -> Result<(), BuildError> {
     if ctx.routing.presets.contains(&RoutingPreset::BypassLan) {
         rules.push(json!({
@@ -581,23 +741,10 @@ fn append_rule_mode_entries(
         }));
     }
 
-    // Collect local .srs rule_sets only (strictly "type": "local", zero remote cache writes).
-    let mut installed_srs_tags = BTreeSet::new();
-    for rs in &ctx.routing.rule_sets {
-        if rs.format == RuleSetFormat::Srs {
-            installed_srs_tags.insert(rs.tag.clone());
-            rule_sets.push(json!({
-                "type": "local",
-                "tag": rs.tag,
-                "format": "binary",
-                "path": rs.local_path.to_string_lossy()
-            }));
-        }
-    }
-
     if ctx.routing.presets.contains(&RoutingPreset::AdBlock)
         && installed_srs_tags.contains("geosite-category-ads-all")
     {
+        referenced_srs_tags.insert("geosite-category-ads-all".to_owned());
         rules.push(json!({
             "rule_set": ["geosite-category-ads-all"],
             "action": "reject"
@@ -605,18 +752,42 @@ fn append_rule_mode_entries(
     }
 
     for user_rule in &ctx.routing.rules {
-        if user_rule.enabled {
-            for tag in &user_rule.rule_sets {
-                if !installed_srs_tags.contains(tag) {
+        if !user_rule.enabled {
+            continue;
+        }
+        let mut resolved_rule_sets = Vec::new();
+        for tag in &user_rule.rule_sets {
+            if !installed_srs_tags.contains(tag) {
+                return Err(BuildError::InvalidConfig(format!(
+                    "rule '{}' references rule-set '{tag}', which is not downloaded yet (open Routing > Profile > Databases)",
+                    user_rule.name
+                )));
+            }
+            if !resolved_rule_sets.contains(tag) {
+                resolved_rule_sets.push(tag.clone());
+                referenced_srs_tags.insert(tag.clone());
+            }
+        }
+        for (is_geoip, tags, kind_label, dat_name) in [
+            (false, &user_rule.geosite_tags, "geosite", "geosite.dat"),
+            (true, &user_rule.geoip_tags, "geoip", "geoip.dat"),
+        ] {
+            for tag in tags {
+                let Some(resolved) = resolve_geo_ruleset_tag(is_geoip, tag, installed_srs_tags)
+                else {
                     return Err(BuildError::InvalidConfig(format!(
-                        "rule '{}' references rule-set '{tag}', which is not downloaded yet (open Routing > Profile > Geo databases)",
+                        "rule '{}' references {kind_label} '{tag}', which is not compiled yet (download {dat_name} in Routing > Profile > Databases)",
                         user_rule.name
                     )));
+                };
+                if !resolved_rule_sets.contains(&resolved) {
+                    resolved_rule_sets.push(resolved.clone());
+                    referenced_srs_tags.insert(resolved);
                 }
             }
-            if let Some(compiled) = compile_routing_rule(user_rule, proxy_tag) {
-                rules.push(compiled);
-            }
+        }
+        if let Some(compiled) = compile_routing_rule(user_rule, &resolved_rule_sets, proxy_tag) {
+            rules.push(compiled);
         }
     }
 
@@ -630,36 +801,53 @@ fn append_rule_mode_entries(
     Ok(())
 }
 
-fn compile_routing_rule(rule: &RoutingRule, proxy_tag: &str) -> Option<Value> {
-    if !rule.has_singbox_matchers() {
+fn compile_routing_rule(
+    rule: &RoutingRule,
+    resolved_rule_sets: &[String],
+    proxy_tag: &str,
+) -> Option<Value> {
+    let mut matchers: Vec<Value> = Vec::new();
+    if !rule.domains.is_empty() {
+        matchers.push(json!({ "domain": rule.domains }));
+    }
+    if !rule.domain_suffixes.is_empty() {
+        matchers.push(json!({ "domain_suffix": rule.domain_suffixes }));
+    }
+    if !rule.domain_keywords.is_empty() {
+        matchers.push(json!({ "domain_keyword": rule.domain_keywords }));
+    }
+    if !rule.ip_cidrs.is_empty() {
+        matchers.push(json!({ "ip_cidr": rule.ip_cidrs }));
+    }
+    if !resolved_rule_sets.is_empty() {
+        matchers.push(json!({ "rule_set": resolved_rule_sets }));
+    }
+    if !rule.process_names.is_empty() {
+        matchers.push(json!({ "process_name": rule.process_names }));
+    }
+    if !rule.process_paths.is_empty() {
+        matchers.push(json!({ "process_path": rule.process_paths }));
+    }
+    if !rule.android_packages.is_empty() {
+        matchers.push(json!({ "package_name": rule.android_packages }));
+    }
+
+    if matchers.is_empty() {
         return None;
     }
 
-    let mut obj = Map::new();
-    if !rule.domains.is_empty() {
-        obj.insert("domain".to_owned(), json!(rule.domains));
-    }
-    if !rule.domain_suffixes.is_empty() {
-        obj.insert("domain_suffix".to_owned(), json!(rule.domain_suffixes));
-    }
-    if !rule.domain_keywords.is_empty() {
-        obj.insert("domain_keyword".to_owned(), json!(rule.domain_keywords));
-    }
-    if !rule.ip_cidrs.is_empty() {
-        obj.insert("ip_cidr".to_owned(), json!(rule.ip_cidrs));
-    }
-    if !rule.rule_sets.is_empty() {
-        obj.insert("rule_set".to_owned(), json!(rule.rule_sets));
-    }
-    if !rule.process_names.is_empty() {
-        obj.insert("process_name".to_owned(), json!(rule.process_names));
-    }
-    if !rule.process_paths.is_empty() {
-        obj.insert("process_path".to_owned(), json!(rule.process_paths));
-    }
-    if !rule.android_packages.is_empty() {
-        obj.insert("package_name".to_owned(), json!(rule.android_packages));
-    }
+    let mut obj = if matchers.len() == 1 {
+        match matchers.pop()? {
+            Value::Object(map) => map,
+            _ => return None,
+        }
+    } else {
+        let mut logical = Map::new();
+        logical.insert("type".to_owned(), json!("logical"));
+        logical.insert("mode".to_owned(), json!("or"));
+        logical.insert("rules".to_owned(), Value::Array(matchers));
+        logical
+    };
 
     match rule.action {
         RuleAction::Proxy => {

@@ -104,13 +104,12 @@ impl XrayConfigBuilder {
                 }
 
                 for user_rule in &ctx.routing.rules {
-                    if user_rule.enabled
-                        && let Some(compiled) = compile_xray_rule(user_rule)
-                    {
-                        if user_rule.action == RuleAction::Block {
+                    if user_rule.enabled {
+                        let compiled = compile_xray_rules(user_rule);
+                        if !compiled.is_empty() && user_rule.action == RuleAction::Block {
                             needs_block = true;
                         }
-                        rules.push(compiled);
+                        rules.extend(compiled);
                     }
                 }
 
@@ -413,9 +412,10 @@ fn build_balancer_rules(ctx: &BuildContext) -> (Vec<Value>, bool) {
                 }));
             }
             for user_rule in &ctx.routing.rules {
-                if user_rule.enabled
-                    && let Some(mut compiled) = compile_xray_rule(user_rule)
-                {
+                if !user_rule.enabled {
+                    continue;
+                }
+                for mut compiled in compile_xray_rules(user_rule) {
                     if user_rule.action == RuleAction::Block {
                         needs_block = true;
                     } else if user_rule.action == RuleAction::Proxy
@@ -452,13 +452,16 @@ fn build_balancer_rules(ctx: &BuildContext) -> (Vec<Value>, bool) {
     (rules, needs_block)
 }
 
-fn compile_xray_rule(rule: &RoutingRule) -> Option<Value> {
+fn compile_xray_rules(rule: &RoutingRule) -> Vec<Value> {
     if !rule.has_xray_matchers() {
-        return None;
+        return Vec::new();
     }
 
-    let mut obj = Map::new();
-    obj.insert("type".to_owned(), json!("field"));
+    let outbound_tag = match rule.action {
+        RuleAction::Proxy => TAG_PROXY,
+        RuleAction::Direct => TAG_DIRECT,
+        RuleAction::Block => TAG_BLOCK,
+    };
 
     let mut domains = Vec::new();
     for d in &rule.domains {
@@ -473,26 +476,30 @@ fn compile_xray_rule(rule: &RoutingRule) -> Option<Value> {
     for tag in &rule.geosite_tags {
         domains.push(format!("geosite:{tag}"));
     }
-    if !domains.is_empty() {
-        obj.insert("domain".to_owned(), json!(domains));
-    }
 
     let mut ips = rule.ip_cidrs.clone();
     for tag in &rule.geoip_tags {
         ips.push(format!("geoip:{tag}"));
     }
-    if !ips.is_empty() {
-        obj.insert("ip".to_owned(), json!(ips));
+
+    // Emit domain and IP matchers as separate Xray field rules so a single Twine rule
+    // matches either group (logical OR) instead of requiring both simultaneously (AND).
+    let mut out = Vec::with_capacity(2);
+    if !domains.is_empty() {
+        out.push(json!({
+            "type": "field",
+            "domain": domains,
+            "outboundTag": outbound_tag
+        }));
     }
-
-    let outbound_tag = match rule.action {
-        RuleAction::Proxy => TAG_PROXY,
-        RuleAction::Direct => TAG_DIRECT,
-        RuleAction::Block => TAG_BLOCK,
-    };
-    obj.insert("outboundTag".to_owned(), json!(outbound_tag));
-
-    Some(Value::Object(obj))
+    if !ips.is_empty() {
+        out.push(json!({
+            "type": "field",
+            "ip": ips,
+            "outboundTag": outbound_tag
+        }));
+    }
+    out
 }
 
 fn build_freedom_dialer(
@@ -873,12 +880,29 @@ fn build_xray_dns(
             direct_domains.insert(format!("full:{host}"));
         }
     }
-    if ctx.proxy_mode == ProxyMode::Rule
-        && ctx.routing.presets.contains(&RoutingPreset::BypassRuCis)
-    {
-        direct_domains.insert("domain:ru".to_owned());
-        direct_domains.insert("domain:su".to_owned());
-        direct_domains.insert("domain:xn--p1ai".to_owned());
+    if ctx.proxy_mode == ProxyMode::Rule {
+        if ctx.routing.presets.contains(&RoutingPreset::BypassRuCis) {
+            direct_domains.insert("domain:ru".to_owned());
+            direct_domains.insert("domain:su".to_owned());
+            direct_domains.insert("domain:xn--p1ai".to_owned());
+        }
+        for user_rule in &ctx.routing.rules {
+            if !user_rule.enabled || user_rule.action != RuleAction::Direct {
+                continue;
+            }
+            for d in &user_rule.domains {
+                direct_domains.insert(format!("full:{d}"));
+            }
+            for s in &user_rule.domain_suffixes {
+                direct_domains.insert(format!("domain:{s}"));
+            }
+            for k in &user_rule.domain_keywords {
+                direct_domains.insert(k.clone());
+            }
+            for tag in &user_rule.geosite_tags {
+                direct_domains.insert(format!("geosite:{tag}"));
+            }
+        }
     }
 
     let mut servers = Vec::new();
