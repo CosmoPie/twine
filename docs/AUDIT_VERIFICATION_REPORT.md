@@ -120,6 +120,24 @@
 
 ---
 
+## 5. Пост-аудит исправления: чистый TUN, иконки процессов и полные Geo-базы (2026-12-30)
+
+План: `docs/superpowers/plans/2026-12-29-tun-routing-icons-geo.md`.
+
+| ID | Область | Найденная первопричина | Внесённое исправление |
+|---|---|---|---|
+| **TUN-01** | Чистый `TUN` (Win11) | `stack: "mixed"` зависал по TCP через Public Firewall на `twine-tun0` (10.45 с timeout против 0.23 с через `mixed-in`); безусловный IPv6-адрес `fdfe:dcba:9876::1/126` при IPv4-only сети вызывал сбросы `Connection was reset`; отсутствовали `find_process: true`, сырой `port: 53 hijack-dns`, зеркалирование `Direct`-доменов в DNS (`RealIP`) и сброс зависшего loopback System Proxy. | Переход на `stack: "gvisor"` + `mtu: 9000` + `endpoint_independent_nat: true`; IPv4-only TUN-адрес при `PreferIpv4`/`Ipv4Only` + `AAAA` `NOERROR` (для `PreferIpv6`/`Ipv6Only` сохраняется dual-stack); `find_process: true`; `{"port": 53, "action": "hijack-dns"}`; зеркалирование `Direct`-правил (домены и `geosite`) в `dns.rules` в `RealIP` и `FakeIP`; сброс Twine loopback `ProxyServer` (`reset_if_twine_owned`) при старте чистого `TUN`. |
+| **ROUTE-01** | Комбинированные правила | В `sing-box` разные типы матчеров внутри одного правила объединялись по `AND`, а в `Xray` `domain` + `ip` в одном правиле также давали `AND` (правило `Ru` не срабатывало). | В `SingBoxConfigBuilder` многоматчерные правила компилируются в `{"type": "logical", "mode": "or", "rules": [...]}`; в `XrayConfigBuilder` `domain` и `ip` разделяются на два отдельных OR-правила; в `route.rule_set` подключаются только реально используемые `.srs`. |
+| **ICON-01** | Иконки процессов | `resolve_icon_for_entry` искал пути `.exe` только в снимке запущенных процессов; закрытые приложения (`Discord.exe`, `Gemini.exe`, `Comfy Desktop.exe`) теряли иконки, а промахи навсегда кэшировались как `None`. | Добавлен быстрый поиск установленных `.exe` через реестр Windows (`App Paths`, `Uninstall` `DisplayIcon`/`InstallLocation` включая Squirrel `app-*`, `MuiCache`), потокобезопасное извлечение чётких 32×32 иконок через `ExtractIconExW` (fallback: `SHGetFileInfoW`), монотонный `known_process_paths`, персистентные `RoutingProfile.process_icon_hints` (пишутся только при правке правил) и запрет кэширования `None`. |
+| **GEO-01** | Полные Geo-базы | Автодополнение использовало 15 жёстких строк вместо скачанных `geosite.dat` (1 572 категории) и `geoip.dat` (261 регион); `SingBoxConfigBuilder` игнорировал `geosite_tags`/`geoip_tags`; чистый `Xray` не получал `XRAY_LOCATION_ASSET`. | Добавлен чисто-Rust protobuf-парсер `crates/twine-core/src/storage/geo_dat.rs` (с защитой от усечённых/битых файлов и лимитом 128 МиБ); умное ранжирование + названия стран/сервисов + счётчик в заголовке поповера; однократная атомарная компиляция выбранных тегов через `sing-box.exe rule-set compile` в `rules/compiled/*.srs` (0 записей на SSD при повторных подключениях, полная совместимость с `twine-svc.exe` и лимитом IPC 2 МиБ, авто-инвалидация при обновлении `.dat`); передача `XRAY_LOCATION_ASSET` в `WinCoreRunner` для чистого `Xray`. |
+
+### Итоговая верификация (2026-12-30)
+- `cargo fmt --all -- --check` → `0`
+- `cargo clippy --workspace --all-targets -- -D warnings` → `0`
+- `cargo test --workspace` → **`73 passed, 0 failed`** (`twine-core`: 42, `twine-ipc`: 6, `twine-win`: 16, `twine-desktop`: 9; включая реальные `sing-box.exe check`, `sing-box.exe rule-set compile`, `xray.exe run -test` и `twine-ipc` policy check для `gvisor` + logical-OR + `compiled/*.srs`)
+
+---
+
 ## 5. Фаза 3 (Задача №3): UI, системный трей, формы, хоткеи, автозапуск и упаковка (Tasks 9–10)
 
 ### 5.1 Проверенные базовые инварианты

@@ -307,11 +307,12 @@ impl Controller {
         let tandem_port = port_guards[1].0;
         drop(port_guards);
 
-        if self.settings.proxy_mode == ProxyMode::Rule
-            && self.settings.core_mode != CoreMode::Xray
+        if self.settings.proxy_mode == ProxyMode::Rule && self.settings.core_mode != CoreMode::Xray
         {
             let active_profile = self.effective_routing_profile();
-            let compile_res = self.ensure_profile_geo_rules_compiled(&active_profile).await;
+            let compile_res = self
+                .ensure_profile_geo_rules_compiled(&active_profile)
+                .await;
             if let Err(err) = compile_res {
                 self.fail_connect(err);
                 return;

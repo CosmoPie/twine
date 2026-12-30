@@ -200,7 +200,8 @@ impl LocalRuleAssetManager {
     /// Returns the target path for a compiled `.srs` rule-set identified by `compiled_tag`.
     #[must_use]
     pub fn compiled_srs_path(&self, compiled_tag: &str) -> PathBuf {
-        self.compiled_rules_dir().join(format!("{compiled_tag}.srs"))
+        self.compiled_rules_dir()
+            .join(format!("{compiled_tag}.srs"))
     }
 
     /// Removes cached compiled `.srs` files whose filename starts with `prefix` (used after updating `.dat` files).

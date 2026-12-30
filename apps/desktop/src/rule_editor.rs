@@ -701,7 +701,8 @@ mod tests {
         remove_entry(&mut rule, EntryKind::GeoIp, "ru");
         assert_eq!(count_entries(&rule), 1);
 
-        let (geo, total) = build_typed_suggestions(EntryKind::GeoIp, "pr", &[], &[], &GeoCatalog::default());
+        let (geo, total) =
+            build_typed_suggestions(EntryKind::GeoIp, "pr", &[], &[], &GeoCatalog::default());
         assert_eq!(geo.len(), 1);
         assert_eq!(geo[0].value.as_str(), "private");
         assert_eq!(total, GEOIP_SUGGESTIONS.len());

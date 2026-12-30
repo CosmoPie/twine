@@ -95,7 +95,10 @@ fn compiles_ruleset_srs_from_json_source_and_validates_header() {
 
     twine_win::compile_ruleset_srs(&cores_dir(), &src, &out).expect("compile srs");
     let bytes = std::fs::read(&out).expect("read compiled srs");
-    assert!(bytes.len() >= 4 && &bytes[..3] == b"SRS", "invalid SRS header");
+    assert!(
+        bytes.len() >= 4 && &bytes[..3] == b"SRS",
+        "invalid SRS header"
+    );
 
     let cfg = serde_json::json!({
         "log": { "level": "error" },

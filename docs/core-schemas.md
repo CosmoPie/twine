@@ -118,9 +118,11 @@
       "tag": "tun-in",
       "interface_name": "twine-tun0",
       "address": ["172.19.0.1/30"],
+      "mtu": 9000,
       "auto_route": true,
       "strict_route": true,
-      "stack": "mixed",
+      "stack": "gvisor",
+      "endpoint_independent_nat": true,
       "route_exclude_address": ["198.51.100.10/32"]
     }
   ],
@@ -138,10 +140,12 @@
   ],
   "route": {
     "auto_detect_interface": true,
+    "find_process": true,
     "default_domain_resolver": "dns-direct",
     "rules": [
       { "action": "sniff" },
       { "protocol": "dns", "action": "hijack-dns" },
+      { "port": 53, "action": "hijack-dns" },
       { "process_path": ["C:\\dev\\twine\\vendor\\cores\\xray.exe"], "action": "route", "outbound": "direct" },
       { "ip_cidr": ["198.51.100.10/32"], "action": "route", "outbound": "direct" },
       { "ip_is_private": true, "action": "route", "outbound": "direct" }

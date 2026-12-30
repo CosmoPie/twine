@@ -389,5 +389,6 @@ fn gvisor_tun_logical_or_and_compiled_srs_pass_service_security_policy() {
 
     let plan = TandemPlanner::plan(&vless, CoreMode::Auto, &ctx).expect("compile gvisor plan");
     let wire = ServiceStartPlan::from(&plan);
-    validate_plan_security(&wire).expect("gvisor TUN + logical OR + compiled .srs must pass policy");
+    validate_plan_security(&wire)
+        .expect("gvisor TUN + logical OR + compiled .srs must pass policy");
 }
