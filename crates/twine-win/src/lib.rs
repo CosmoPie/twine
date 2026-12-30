@@ -42,7 +42,9 @@ pub use probe::{
     probe_speed_provider_batched_with_cancel, probe_url_delay_batched, probe_url_delay_batched_ex,
     probe_url_delay_batched_with_cancel, probe_url_delay_batched_with_progress,
 };
-pub use process::{CoreKind, WinCoreRunner, reserve_free_port, validate_core_config};
+pub use process::{
+    CoreKind, WinCoreRunner, compile_ruleset_srs, reserve_free_port, validate_core_config,
+};
 pub use processes::WinProcessEnumerator;
 pub use qr::{decode_qr_from_file, decode_qr_from_screen, pick_qr_image_file};
 pub use service_ctl::{

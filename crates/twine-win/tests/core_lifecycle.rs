@@ -83,3 +83,40 @@ async fn spawns_and_stops_real_singbox_and_xray_tandem_via_job_object() {
     let log_count = logs.lock().expect("logs lock").len();
     assert!(log_count > 0, "expected logs captured in RAM ring buffer");
 }
+
+#[test]
+fn compiles_ruleset_srs_from_json_source_and_validates_header() {
+    let tmp = std::env::temp_dir().join(format!("twine-compile-srs-test-{}", std::process::id()));
+    let out = tmp.join("geoip-dat-ru.srs");
+    let src = serde_json::json!({
+        "version": 3,
+        "rules": [{ "ip_cidr": ["77.88.0.0/16", "2a02:6b8::/32"] }]
+    });
+
+    twine_win::compile_ruleset_srs(&cores_dir(), &src, &out).expect("compile srs");
+    let bytes = std::fs::read(&out).expect("read compiled srs");
+    assert!(bytes.len() >= 4 && &bytes[..3] == b"SRS", "invalid SRS header");
+
+    let cfg = serde_json::json!({
+        "log": { "level": "error" },
+        "outbounds": [{ "type": "direct", "tag": "direct" }],
+        "route": {
+            "rule_set": [{
+                "type": "local",
+                "tag": "geoip-dat-ru",
+                "format": "binary",
+                "path": out.to_string_lossy()
+            }],
+            "rules": [{
+                "rule_set": ["geoip-dat-ru"],
+                "action": "route",
+                "outbound": "direct"
+            }],
+            "final": "direct"
+        }
+    });
+    let payload = serde_json::to_string(&cfg).expect("serialize cfg");
+    twine_win::validate_core_config(&cores_dir(), twine_win::CoreKind::SingBox, &payload)
+        .expect("sing-box accepts compiled srs");
+    let _ = std::fs::remove_dir_all(&tmp);
+}

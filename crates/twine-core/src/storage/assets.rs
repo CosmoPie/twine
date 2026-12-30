@@ -191,6 +191,37 @@ impl LocalRuleAssetManager {
         &self.rules_dir
     }
 
+    /// Returns the directory storing on-demand compiled `.srs` rule-sets derived from `.dat` files.
+    #[must_use]
+    pub fn compiled_rules_dir(&self) -> PathBuf {
+        self.rules_dir.join("compiled")
+    }
+
+    /// Returns the target path for a compiled `.srs` rule-set identified by `compiled_tag`.
+    #[must_use]
+    pub fn compiled_srs_path(&self, compiled_tag: &str) -> PathBuf {
+        self.compiled_rules_dir().join(format!("{compiled_tag}.srs"))
+    }
+
+    /// Removes cached compiled `.srs` files whose filename starts with `prefix` (used after updating `.dat` files).
+    pub fn invalidate_compiled(&self, prefix: &str) {
+        let Ok(entries) = fs::read_dir(self.compiled_rules_dir()) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file()
+                && let Some(name) = path.file_name().and_then(|n| n.to_str())
+                && name.starts_with(prefix)
+                && path
+                    .extension()
+                    .is_some_and(|ext| ext.eq_ignore_ascii_case("srs"))
+            {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+
     /// Inspects local disk presence and sizes of all curated rule assets (read-only).
     #[must_use]
     pub fn list_statuses(&self) -> Vec<RuleAssetStatus> {
@@ -213,10 +244,12 @@ impl LocalRuleAssetManager {
             .collect()
     }
 
-    /// Returns [`RuleSetRef`] entries for all currently installed local `.srs` / `.dat` files.
+    /// Returns [`RuleSetRef`] entries for all currently installed local `.srs` / `.dat` files
+    /// (including on-demand compiled `.srs` rule-sets stored under `rules/compiled/`).
     #[must_use]
     pub fn installed_refs(&self) -> Vec<RuleSetRef> {
-        self.list_statuses()
+        let mut refs: Vec<RuleSetRef> = self
+            .list_statuses()
             .into_iter()
             .filter(|s| s.size_bytes.is_some())
             .map(|s| RuleSetRef {
@@ -224,7 +257,29 @@ impl LocalRuleAssetManager {
                 format: s.format,
                 local_path: s.local_path,
             })
-            .collect()
+            .collect();
+
+        if let Ok(entries) = fs::read_dir(self.compiled_rules_dir()) {
+            for entry in entries.flatten() {
+                let path = entry.path();
+                if path.is_file()
+                    && path
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("srs"))
+                    && let Some(stem) = path.file_stem().and_then(|s| s.to_str())
+                    && !stem.is_empty()
+                    && !refs.iter().any(|r| r.tag == stem)
+                {
+                    refs.push(RuleSetRef {
+                        tag: stem.to_owned(),
+                        format: RuleSetFormat::Srs,
+                        local_path: path,
+                    });
+                }
+            }
+        }
+
+        refs
     }
 
     /// Explicitly downloads and atomically saves the rule-set identified by `tag`.
@@ -316,6 +371,13 @@ impl LocalRuleAssetManager {
         if let Err(err) = write_res {
             let _ = fs::remove_file(&tmp);
             return Err(AssetError::Io(err));
+        }
+
+        // Invalidate compiled `.srs` caches derived from the old `.dat` archive.
+        if desc.tag == "geosite-dat" {
+            self.invalidate_compiled("geosite-dat-");
+        } else if desc.tag == "geoip-dat" {
+            self.invalidate_compiled("geoip-dat-");
         }
 
         Ok(RuleSetRef {

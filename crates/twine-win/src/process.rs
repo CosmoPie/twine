@@ -1,10 +1,12 @@
 //! Windows 11 proxy core process manager (`sing-box.exe` + `xray.exe`) with Job Objects and RAM-only logging.
 
+use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::os::windows::process::CommandExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -22,6 +24,82 @@ const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 
 /// Maximum single log line length buffered in RAM from core `stdout`/`stderr`.
 const MAX_LOG_LINE_BYTES: usize = 8 * 1024;
+
+static COMPILE_TMP_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+/// Compiles a `sing-box` headless rule-set JSON source (`version: 3`) into a binary `.srs` file
+/// via `sing-box.exe rule-set compile -o <tmp.srs> stdin` and atomically renames it to `output_path`.
+pub fn compile_ruleset_srs(
+    cores_dir: &Path,
+    source_json: &Value,
+    output_path: &Path,
+) -> Result<(), WinError> {
+    let exe_path = cores_dir.join("sing-box.exe");
+    if !exe_path.is_file() {
+        return Err(WinError::MissingBinary { path: exe_path });
+    }
+    let parent = output_path.parent().ok_or_else(|| {
+        WinError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "rule-set output path has no parent directory",
+        ))
+    })?;
+    fs::create_dir_all(parent)?;
+
+    let seq = COMPILE_TMP_COUNTER.fetch_add(1, Ordering::Relaxed);
+    let stem = output_path
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("ruleset");
+    let tmp_path = parent.join(format!("{stem}.{}.{seq}.tmp.srs", std::process::id()));
+    let payload = serde_json::to_vec(source_json)?;
+
+    let mut child = Command::new(&exe_path)
+        .args(["rule-set", "compile", "-o"])
+        .arg(&tmp_path)
+        .arg("stdin")
+        .current_dir(cores_dir)
+        .creation_flags(CREATE_NO_WINDOW)
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+
+    let writer_handle = child.stdin.take().map(|mut stdin| {
+        thread::spawn(move || {
+            let _ = stdin.write_all(&payload);
+            let _ = stdin.flush();
+        })
+    });
+
+    let output = child.wait_with_output()?;
+    if let Some(h) = writer_handle {
+        let _ = h.join();
+    }
+    if !output.status.success() {
+        let _ = fs::remove_file(&tmp_path);
+        let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+        let stdout = String::from_utf8_lossy(&output.stdout).trim().to_owned();
+        let details = if stderr.is_empty() { stdout } else { stderr };
+        return Err(WinError::Io(std::io::Error::other(format!(
+            "sing-box rule-set compile failed: {details}"
+        ))));
+    }
+
+    let head = fs::read(&tmp_path)?;
+    if head.len() < 4 || &head[..3] != b"SRS" {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(WinError::Io(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "compiled .srs file has invalid magic header",
+        )));
+    }
+    if let Err(err) = fs::rename(&tmp_path, output_path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(WinError::Io(err));
+    }
+    Ok(())
+}
 
 /// Reserves an available ephemeral TCP port on `127.0.0.1`.
 pub fn reserve_free_port() -> Result<u16, WinError> {
@@ -123,6 +201,7 @@ struct RunnerInner {
 /// - `stdout`/`stderr` streamed strictly into [`LogRingBuffer`] in RAM
 pub struct WinCoreRunner {
     cores_dir: PathBuf,
+    xray_asset_dir: Option<PathBuf>,
     logs: Arc<Mutex<LogRingBuffer>>,
     on_log: Option<LogNotifyCallback>,
     inner: Mutex<RunnerInner>,
@@ -138,6 +217,7 @@ impl WinCoreRunner {
     ) -> Self {
         Self {
             cores_dir,
+            xray_asset_dir: None,
             logs,
             on_log,
             inner: Mutex::new(RunnerInner {
@@ -147,6 +227,14 @@ impl WinCoreRunner {
                 xray: None,
             }),
         }
+    }
+
+    /// Configures an override directory passed via `XRAY_LOCATION_ASSET` when both
+    /// `geosite.dat` and `geoip.dat` exist there (enabling full downloaded databases in pure Xray mode).
+    #[must_use]
+    pub fn with_xray_asset_dir(mut self, dir: PathBuf) -> Self {
+        self.xray_asset_dir = Some(dir);
+        self
     }
 
     /// Returns the resolved path to `xray.exe` (useful for exact `process_path` TUN anti-loop).
@@ -183,14 +271,21 @@ impl WinCoreRunner {
         }
 
         let payload = serde_json::to_vec(config)?;
-        let mut child = Command::new(&exe_path)
-            .args(args)
+        let mut cmd = Command::new(&exe_path);
+        cmd.args(args)
             .current_dir(&self.cores_dir)
             .creation_flags(CREATE_NO_WINDOW)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
-            .stderr(Stdio::piped())
-            .spawn()?;
+            .stderr(Stdio::piped());
+        if source == LogSource::Xray
+            && let Some(asset_dir) = &self.xray_asset_dir
+            && asset_dir.join("geosite.dat").is_file()
+            && asset_dir.join("geoip.dat").is_file()
+        {
+            cmd.env("XRAY_LOCATION_ASSET", asset_dir);
+        }
+        let mut child = cmd.spawn()?;
 
         if let Err(err) = job.assign_child(&child) {
             let _ = child.kill();
