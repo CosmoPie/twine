@@ -7,12 +7,17 @@ impl Controller {
         match cmd {
             UiCommand::OpenRoutingProfile(id) => {
                 self.handle_open_routing_profile(&id);
-                let has_proc_rules = self
+                let proc_names: Vec<String> = self
                     .routing_profiles
                     .get(self.editing_routing_index())
-                    .is_some_and(|p| p.rules.iter().any(|r| !r.process_names.is_empty()));
-                if has_proc_rules && self.cached_processes.is_empty() {
-                    self.ensure_processes_cached().await;
+                    .map(|p| {
+                        p.rules
+                            .iter()
+                            .flat_map(|r| r.process_names.iter().cloned())
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if !proc_names.is_empty() && self.ensure_process_icons_resolved(&proc_names).await {
                     self.sync_routing_ui();
                 }
             }
@@ -30,7 +35,7 @@ impl Controller {
             UiCommand::TogglePreset(tag) => self.handle_toggle_preset(&tag).await,
             UiCommand::ToggleFinalAction => self.handle_toggle_final_action().await,
             UiCommand::CreateEmptyRule(action) => self.handle_create_empty_rule(action).await,
-            UiCommand::SelectRule(id) => self.handle_select_rule(&id),
+            UiCommand::SelectRule(id) => self.handle_select_rule(&id).await,
             UiCommand::RenameRule { id, name } => self.handle_rename_rule(&id, &name),
             UiCommand::SetRuleAction { id, action } => {
                 self.handle_set_rule_action(&id, action).await;
@@ -152,6 +157,7 @@ impl Controller {
             presets: vec![RoutingPreset::BypassLan],
             final_action: RuleAction::Proxy,
             geo_sources: GeoSources::with_recommended_defaults(),
+            process_icon_hints: std::collections::BTreeMap::new(),
         };
         let new_id = profile.id;
         self.routing_profiles.push(profile);
@@ -420,10 +426,19 @@ impl Controller {
         }
     }
 
-    pub(super) fn handle_select_rule(&mut self, id_str: &str) {
+    pub(super) async fn handle_select_rule(&mut self, id_str: &str) {
         if let Ok(uuid) = Uuid::parse_str(id_str) {
             self.selected_rule_id = Some(uuid);
             self.sync_routing_ui();
+            let proc_names: Vec<String> = self
+                .routing_profiles
+                .get(self.editing_routing_index())
+                .and_then(|p| p.rules.iter().find(|r| r.id == uuid))
+                .map(|r| r.process_names.clone())
+                .unwrap_or_default();
+            if !proc_names.is_empty() && self.ensure_process_icons_resolved(&proc_names).await {
+                self.sync_routing_ui();
+            }
         }
     }
 
@@ -467,6 +482,22 @@ impl Controller {
         }
     }
 
+    fn merge_running_processes_into_known(&mut self) -> bool {
+        let mut changed = false;
+        for proc in &self.cached_processes {
+            if let Some(path) = &proc.path
+                && path.is_file()
+            {
+                let key = proc.name.to_ascii_lowercase();
+                if self.known_process_paths.get(&key) != Some(path) {
+                    self.known_process_paths.insert(key, path.clone());
+                    changed = true;
+                }
+            }
+        }
+        changed
+    }
+
     pub(super) async fn ensure_processes_cached(&mut self) {
         if !self.cached_processes.is_empty() {
             return;
@@ -474,7 +505,64 @@ impl Controller {
         let list_res = tokio::task::spawn_blocking(|| WinProcessEnumerator.list_running()).await;
         if let Ok(Ok(processes)) = list_res {
             self.cached_processes = processes;
+            let _ = self.merge_running_processes_into_known();
         }
+    }
+
+    pub(super) async fn ensure_process_icons_resolved(&mut self, names: &[String]) -> bool {
+        // Check if any requested name is missing or points to a stale/deleted path (e.g. updated Squirrel app).
+        let needs_lookup = names.iter().any(|name| {
+            let key = name.to_ascii_lowercase();
+            match self.known_process_paths.get(&key) {
+                Some(p) => !p.is_file(),
+                None => true,
+            }
+        });
+        if !needs_lookup {
+            return false;
+        }
+
+        let mut changed = false;
+        for name in names {
+            let key = name.to_ascii_lowercase();
+            if self
+                .known_process_paths
+                .get(&key)
+                .is_some_and(|p| !p.is_file())
+            {
+                self.known_process_paths.remove(&key);
+            }
+        }
+
+        let prev_empty = self.cached_processes.is_empty();
+        if prev_empty {
+            let list_res =
+                tokio::task::spawn_blocking(|| WinProcessEnumerator.list_running()).await;
+            if let Ok(Ok(processes)) = list_res {
+                self.cached_processes = processes;
+                changed |= self.merge_running_processes_into_known();
+            }
+        }
+
+        let still_missing = names.iter().any(|n| {
+            !self
+                .known_process_paths
+                .contains_key(&n.to_ascii_lowercase())
+        });
+        if still_missing && (!self.installed_paths_scanned || !prev_empty) {
+            let discovered = tokio::task::spawn_blocking(discover_installed_exe_paths).await;
+            if let Ok(map) = discovered {
+                for (k, v) in map {
+                    if !self.known_process_paths.contains_key(&k) && v.is_file() {
+                        self.known_process_paths.insert(k, v);
+                        changed = true;
+                    }
+                }
+                self.installed_paths_scanned = true;
+            }
+        }
+
+        changed
     }
 
     pub(super) async fn ensure_geo_catalog_loaded(&mut self) {
@@ -685,7 +773,20 @@ impl Controller {
             }
         }
         if added > 0 {
+            let new_procs = staged.process_names.clone();
+            let mut hint_paths = Vec::new();
+            for name in &new_procs {
+                let key = name.to_ascii_lowercase();
+                if let Some(p) = self.known_process_paths.get(&key)
+                    && p.is_file()
+                {
+                    hint_paths.push((key, p.clone()));
+                }
+            }
             let profile = self.editing_routing_mut();
+            for (k, p) in hint_paths {
+                profile.process_icon_hints.insert(k, p);
+            }
             if let Some(rule) = profile.rules.iter_mut().find(|r| r.id == uuid) {
                 *rule = staged;
             }
@@ -723,12 +824,24 @@ impl Controller {
         let Some(kind) = EntryKind::from_label(kind_str) else {
             return;
         };
+        let hint_path = (kind == EntryKind::Process)
+            .then(|| {
+                let key = value.to_ascii_lowercase();
+                self.known_process_paths
+                    .get(&key)
+                    .filter(|p| p.is_file())
+                    .map(|p| (key, p.clone()))
+            })
+            .flatten();
         let profile = self.editing_routing_mut();
         let Some(rule) = profile.rules.iter_mut().find(|r| r.id == uuid) else {
             return;
         };
         match push_entry(rule, kind, value) {
             Ok(true) => {
+                if let Some((k, p)) = hint_path {
+                    profile.process_icon_hints.insert(k, p);
+                }
                 let _ = self.store.save_routing_profiles(&self.routing_profiles);
                 self.sync_routing_ui();
                 self.set_routing_notice("");
@@ -782,6 +895,7 @@ impl Controller {
             return;
         };
         self.cached_processes.clone_from(&processes);
+        let _ = self.merge_running_processes_into_known();
 
         let items: Vec<ProcessItem> = processes
             .into_iter()
@@ -1004,8 +1118,7 @@ impl Controller {
     }
 
     pub(super) async fn handle_validate_raw_preview(&mut self) {
-        if self.settings.proxy_mode == ProxyMode::Rule
-            && self.settings.core_mode != CoreMode::Xray
+        if self.settings.proxy_mode == ProxyMode::Rule && self.settings.core_mode != CoreMode::Xray
         {
             let profile = self.effective_routing_profile();
             if let Err(err) = self.ensure_profile_geo_rules_compiled(&profile).await {
@@ -1256,25 +1369,41 @@ impl Controller {
         if is_path || kind != "process" {
             return None;
         }
-        let resolved: PathBuf = if let Some(p) = hint_path {
+        let name_key = value.to_ascii_lowercase();
+        let resolved: PathBuf = if let Some(p) = hint_path.filter(|p| p.is_file()) {
             p.to_path_buf()
+        } else if let Some(p) = self
+            .known_process_paths
+            .get(&name_key)
+            .filter(|p| p.is_file())
+        {
+            p.clone()
+        } else if let Some(p) = self
+            .cached_processes
+            .iter()
+            .find(|p| p.name.eq_ignore_ascii_case(value))
+            .and_then(|p| p.path.as_ref())
+            .filter(|p| p.is_file())
+        {
+            p.clone()
         } else {
-            self.cached_processes
-                .iter()
-                .find(|p| p.name.eq_ignore_ascii_case(value))
-                .and_then(|p| p.path.clone())?
+            self.routing_profiles
+                .get(self.editing_routing_index())
+                .and_then(|prof| prof.process_icon_hints.get(&name_key))
+                .filter(|p| p.is_file())?
+                .clone()
         };
         let key = resolved.to_string_lossy().to_ascii_lowercase();
         if let Ok(cache) = self.exe_icon_cache.lock()
             && let Some(cached) = cache.get(&key)
         {
-            return cached.clone();
+            return Some(cached.clone());
         }
-        let extracted = extract_exe_icon_rgba(&resolved);
+        let extracted = extract_exe_icon_rgba(&resolved)?;
         if let Ok(mut cache) = self.exe_icon_cache.lock() {
             cache.insert(key, extracted.clone());
         }
-        extracted
+        Some(extracted)
     }
 
     pub(super) fn sync_assets_ui(&self) {

@@ -45,7 +45,10 @@ pub use probe::{
 pub use process::{
     CoreKind, WinCoreRunner, compile_ruleset_srs, reserve_free_port, validate_core_config,
 };
-pub use processes::WinProcessEnumerator;
+pub use processes::{
+    WinProcessEnumerator, discover_installed_exe_paths, parse_display_icon_exe,
+    parse_muicache_exe_key,
+};
 pub use qr::{decode_qr_from_file, decode_qr_from_screen, pick_qr_image_file};
 pub use service_ctl::{
     ElevatedRunOutcome, find_service_exe, install_service_elevated,

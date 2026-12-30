@@ -1,5 +1,10 @@
+use std::path::PathBuf;
+
 use twine_core::runtime::ProcessEnumerator;
-use twine_win::WinProcessEnumerator;
+use twine_win::{
+    WinProcessEnumerator, discover_installed_exe_paths, extract_exe_icon_rgba,
+    parse_display_icon_exe, parse_muicache_exe_key,
+};
 
 #[test]
 fn enumerates_live_windows_exe_processes() {
@@ -28,4 +33,57 @@ fn enumerates_live_windows_exe_processes() {
         self_entry.path.is_some(),
         "expected full path resolved for current process"
     );
+}
+
+#[test]
+fn parses_display_icon_and_muicache_exe_paths() {
+    assert_eq!(
+        parse_display_icon_exe(r#""C:\App\Gemini.exe",0"#),
+        Some(PathBuf::from(r"C:\App\Gemini.exe"))
+    );
+    assert_eq!(
+        parse_display_icon_exe(r"C:\Program Files\Comfy Desktop\Comfy Desktop.exe,0"),
+        Some(PathBuf::from(
+            r"C:\Program Files\Comfy Desktop\Comfy Desktop.exe"
+        ))
+    );
+    assert_eq!(parse_display_icon_exe(r"C:\App\app.ico"), None);
+
+    assert_eq!(
+        parse_muicache_exe_key(r"C:\Apps\Telegram.exe.FriendlyAppName"),
+        Some(PathBuf::from(r"C:\Apps\Telegram.exe"))
+    );
+    assert_eq!(
+        parse_muicache_exe_key(r"C:\Apps\Telegram.exe.ApplicationCompany"),
+        None
+    );
+    assert_eq!(
+        parse_muicache_exe_key(r"C:\Apps\readme.txt.FriendlyAppName"),
+        None
+    );
+}
+
+#[test]
+fn discovers_installed_exe_paths_and_extracts_icons_off_main_thread() {
+    let map = discover_installed_exe_paths();
+    for (name, path) in &map {
+        assert_eq!(name, &name.to_ascii_lowercase());
+        assert!(
+            std::path::Path::new(name)
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe")),
+            "unexpected key: {name}"
+        );
+        assert!(path.is_file(), "missing path returned: {}", path.display());
+    }
+
+    let explorer = PathBuf::from(r"C:\Windows\explorer.exe");
+    if explorer.is_file() {
+        let (w, h, rgba) = std::thread::spawn(move || extract_exe_icon_rgba(&explorer))
+            .join()
+            .expect("icon thread did not panic")
+            .expect("explorer.exe icon extracted");
+        assert!(w >= 16 && h >= 16, "unexpected icon dims: {w}x{h}");
+        assert_eq!(rgba.len(), (w as usize) * (h as usize) * 4);
+    }
 }

@@ -229,7 +229,7 @@ fn parse_geosite_domains(entry: &[u8], out: &mut GeoSiteRules) -> io::Result<()>
                     dom_type = read_varint(dom, &mut q)?;
                 } else if df == 2 && dw == 2 {
                     let bytes = read_len_delimited(dom, &mut q)?;
-                    value = String::from_utf8_lossy(bytes).trim().to_owned();
+                    String::from_utf8_lossy(bytes).trim().clone_into(&mut value);
                 } else {
                     skip_field(dom, &mut q, dw)?;
                 }
@@ -480,7 +480,9 @@ mod tests {
         for bad in [
             &[0x0au8][..],
             &[0x0a, 0xff, 0xff, 0xff, 0xff][..],
-            &[0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01][..],
+            &[
+                0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x01,
+            ][..],
             &[0x0b][..], // unsupported wire type 3
         ] {
             assert!(list_tags_from_bytes(bad, 2).is_err());
@@ -499,7 +501,11 @@ mod tests {
         let gs = cores.join("geosite.dat");
         if gs.is_file() {
             let tags = list_geosite_tags(&gs).expect("read vendor geosite.dat");
-            assert!(tags.len() > 500, "expected >500 categories, got {}", tags.len());
+            assert!(
+                tags.len() > 500,
+                "expected >500 categories, got {}",
+                tags.len()
+            );
             assert!(tags.iter().any(|t| t.tag == "category-ru"));
             assert!(tags.iter().any(|t| t.tag == "discord"));
             let discord = extract_geosite_tag(&gs, "discord")
@@ -510,7 +516,7 @@ mod tests {
         let gi = cores.join("geoip.dat");
         if gi.is_file() {
             let tags = list_geoip_tags(&gi).expect("read vendor geoip.dat");
-            assert!(!tags.is_empty());
+            assert_ne!(tags, []);
         }
     }
 }

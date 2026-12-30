@@ -79,6 +79,7 @@ pub fn build_profile_from_template(template_id: &str) -> Option<RoutingProfile> 
                 presets: vec![RoutingPreset::BypassLan],
                 final_action: RuleAction::Direct,
                 geo_sources: GeoSources::with_recommended_defaults(),
+                process_icon_hints: std::collections::BTreeMap::new(),
             }
         }
         "roscomvpn" => {
@@ -95,6 +96,7 @@ pub fn build_profile_from_template(template_id: &str) -> Option<RoutingProfile> 
                 presets: vec![RoutingPreset::BypassLan],
                 final_action: RuleAction::Proxy,
                 geo_sources: GeoSources::with_recommended_defaults(),
+                process_icon_hints: std::collections::BTreeMap::new(),
             }
         }
         "regional_geo_split" => {
@@ -108,6 +110,7 @@ pub fn build_profile_from_template(template_id: &str) -> Option<RoutingProfile> 
                 presets: vec![RoutingPreset::BypassLan],
                 final_action: RuleAction::Proxy,
                 geo_sources: GeoSources::with_recommended_defaults(),
+                process_icon_hints: std::collections::BTreeMap::new(),
             }
         }
         "local_tld_split" => {
@@ -121,6 +124,7 @@ pub fn build_profile_from_template(template_id: &str) -> Option<RoutingProfile> 
                 presets: vec![RoutingPreset::BypassLan],
                 final_action: RuleAction::Proxy,
                 geo_sources: GeoSources::with_recommended_defaults(),
+                process_icon_hints: std::collections::BTreeMap::new(),
             }
         }
         "adblock_privacy" => RoutingProfile {
@@ -131,6 +135,7 @@ pub fn build_profile_from_template(template_id: &str) -> Option<RoutingProfile> 
             presets: vec![RoutingPreset::BypassLan, RoutingPreset::AdBlock],
             final_action: RuleAction::Proxy,
             geo_sources: GeoSources::with_recommended_defaults(),
+            process_icon_hints: std::collections::BTreeMap::new(),
         },
         "media_voice_only" => {
             let mut rule = RoutingRule::new("YouTube & Discord", RuleAction::Proxy);
@@ -143,6 +148,7 @@ pub fn build_profile_from_template(template_id: &str) -> Option<RoutingProfile> 
                 presets: vec![RoutingPreset::BypassLan],
                 final_action: RuleAction::Direct,
                 geo_sources: GeoSources::with_recommended_defaults(),
+                process_icon_hints: std::collections::BTreeMap::new(),
             }
         }
         _ => return None,

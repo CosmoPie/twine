@@ -721,6 +721,7 @@ fn validates_xray_ipv6_doh_and_rejects_removed_allow_insecure() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn validates_pure_tun_gvisor_ipv4_and_logical_or_rules() {
     use twine_core::model::{DnsStrategy, RuleSetFormat, RuleSetRef};
 
@@ -747,15 +748,15 @@ fn validates_pure_tun_gvisor_ipv4_and_logical_or_rules() {
     // Create two tiny real compiled .srs rule-sets so `sing-box check` can load them.
     let tmp_dir = std::env::temp_dir().join(format!("twine-or-test-{}", std::process::id()));
     std::fs::create_dir_all(&tmp_dir).expect("create tmp dir");
-    let gs_srs = tmp_dir.join("geosite-dat-category-ru.srs");
-    let gi_srs = tmp_dir.join("geoip-dat-ru.srs");
+    let geosite_srs = tmp_dir.join("geosite-dat-category-ru.srs");
+    let geoip_srs = tmp_dir.join("geoip-dat-ru.srs");
     for (out, src) in [
         (
-            &gs_srs,
+            &geosite_srs,
             r#"{"version":3,"rules":[{"domain_suffix":["ru"]}]}"#,
         ),
         (
-            &gi_srs,
+            &geoip_srs,
             r#"{"version":3,"rules":[{"ip_cidr":["77.88.0.0/16"]}]}"#,
         ),
     ] {
@@ -781,12 +782,12 @@ fn validates_pure_tun_gvisor_ipv4_and_logical_or_rules() {
     ctx.routing.rule_sets.push(RuleSetRef {
         tag: "geosite-dat-category-ru".to_owned(),
         format: RuleSetFormat::Srs,
-        local_path: gs_srs.clone(),
+        local_path: geosite_srs.clone(),
     });
     ctx.routing.rule_sets.push(RuleSetRef {
         tag: "geoip-dat-ru".to_owned(),
         format: RuleSetFormat::Srs,
-        local_path: gi_srs.clone(),
+        local_path: geoip_srs.clone(),
     });
 
     let ExecutionPlan::SingBoxOnly { singbox_config, .. } =
@@ -838,7 +839,9 @@ fn validates_pure_tun_gvisor_ipv4_and_logical_or_rules() {
             ]))
     }));
 
-    let dns_rules = singbox_config["dns"]["rules"].as_array().expect("dns.rules");
+    let dns_rules = singbox_config["dns"]["rules"]
+        .as_array()
+        .expect("dns.rules");
     assert!(
         dns_rules
             .iter()
@@ -855,10 +858,10 @@ fn validates_pure_tun_gvisor_ipv4_and_logical_or_rules() {
         "expected Direct rule domains mirrored to dns-direct in RealIP mode"
     );
     assert!(
-        dns_rules
-            .iter()
-            .any(|r| r["rule_set"] == serde_json::json!(["geosite-dat-category-ru"])
-                && r["server"] == "dns-direct"),
+        dns_rules.iter().any(
+            |r| r["rule_set"] == serde_json::json!(["geosite-dat-category-ru"])
+                && r["server"] == "dns-direct"
+        ),
         "expected Direct rule geosite mirrored to dns-direct"
     );
 

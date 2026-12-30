@@ -1,5 +1,6 @@
 //! Core-agnostic routing rules, presets, and local rule-set references.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -333,6 +334,9 @@ pub struct RoutingProfile {
     /// GitHub / HTTPS URLs for downloading local `.srs` / `.dat` databases.
     #[serde(default = "GeoSources::with_recommended_defaults")]
     pub geo_sources: GeoSources,
+    /// Persistent map of lowercase `.exe` name -> last known full path for reliable process icons.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub process_icon_hints: BTreeMap<String, PathBuf>,
 }
 
 const fn default_fallback_action() -> RuleAction {
@@ -349,6 +353,36 @@ impl Default for RoutingProfile {
             presets: vec![RoutingPreset::BypassLan],
             final_action: RuleAction::Proxy,
             geo_sources: GeoSources::with_recommended_defaults(),
+            process_icon_hints: BTreeMap::new(),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn routing_profile_process_icon_hints_backward_compat_and_roundtrip() {
+        let legacy = r#"{
+            "id": "7fb58276-d245-4681-9c65-edc3490670be",
+            "name": "Legacy",
+            "rules": [],
+            "presets": ["bypass_lan"],
+            "final_action": "proxy"
+        }"#;
+        let mut profile: RoutingProfile = serde_json::from_str(legacy).expect("parse legacy");
+        assert!(profile.process_icon_hints.is_empty());
+
+        profile.process_icon_hints.insert(
+            "discord.exe".to_owned(),
+            PathBuf::from(r"C:\Apps\Discord.exe"),
+        );
+        let encoded = serde_json::to_string(&profile).expect("serialize");
+        let decoded: RoutingProfile = serde_json::from_str(&encoded).expect("deserialize");
+        assert_eq!(
+            decoded.process_icon_hints.get("discord.exe"),
+            Some(&PathBuf::from(r"C:\Apps\Discord.exe"))
+        );
     }
 }

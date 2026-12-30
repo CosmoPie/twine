@@ -26,7 +26,8 @@ use slint::{
 use tokio::sync::{mpsc, watch};
 use twine_core::builder::{
     BuildContext, ClashApiEndpoint, CompiledPreview, ExecutionPlan, LocalSocksEndpoint,
-    TandemPlanner, singbox::{geo_compiled_tag, resolve_geo_ruleset_tag},
+    TandemPlanner,
+    singbox::{geo_compiled_tag, resolve_geo_ruleset_tag},
 };
 use twine_core::model::{
     AccentColor, AppSettings, AutoSelectGroup, AutoSelectIcon, AutoSelectListMode, CoreMode,
@@ -55,12 +56,12 @@ use twine_core::telemetry::{
 use twine_win::{
     CoreKind, ElevatedRunOutcome, ServiceIpcClient, WinCoreRunner, WinProcessEnumerator,
     WinSystemProxy, WinTrayIcon, app_data_dir, clean_network_traces, compile_ruleset_srs,
-    copy_text_to_clipboard, decode_qr_from_file, decode_qr_from_screen, documents_dir,
-    extract_exe_icon_rgba, find_cores_dir, install_service_elevated,
-    install_service_elevated_with_cancel, pick_qr_image_file, probe_icmp_batch_with_cancel,
-    probe_speed_provider_batched_with_cancel, probe_url_delay_batched_with_cancel,
-    read_text_from_clipboard, scan_network_traces, spawn_proxy_guard, uninstall_service_elevated,
-    validate_core_config,
+    copy_text_to_clipboard, decode_qr_from_file, decode_qr_from_screen,
+    discover_installed_exe_paths, documents_dir, extract_exe_icon_rgba, find_cores_dir,
+    install_service_elevated, install_service_elevated_with_cancel, pick_qr_image_file,
+    probe_icmp_batch_with_cancel, probe_speed_provider_batched_with_cancel,
+    probe_url_delay_batched_with_cancel, read_text_from_clipboard, scan_network_traces,
+    spawn_proxy_guard, uninstall_service_elevated, validate_core_config,
 };
 use uuid::Uuid;
 
@@ -485,9 +486,11 @@ pub struct Controller {
     selected_rule_id: Option<Uuid>,
     rules_filter: String,
     cached_processes: Vec<RunningProcess>,
+    known_process_paths: HashMap<String, PathBuf>,
+    installed_paths_scanned: bool,
     geo_catalog: GeoCatalog,
     geo_catalog_loaded: bool,
-    exe_icon_cache: Mutex<HashMap<String, Option<IconRgba>>>,
+    exe_icon_cache: Mutex<HashMap<String, IconRgba>>,
     node_pings: HashMap<Uuid, PingStatus>,
     node_speeds: HashMap<Uuid, SpeedResult>,
     probe_cancel: SharedCancelHandle,
@@ -567,6 +570,17 @@ impl Controller {
             .filter(|id| routing_profiles.iter().any(|p| p.id == *id))
             .or_else(|| routing_profiles.first().map(|p| p.id));
 
+        let mut known_process_paths = HashMap::new();
+        for profile in &routing_profiles {
+            for (name, path) in &profile.process_icon_hints {
+                if path.is_file() {
+                    known_process_paths
+                        .entry(name.to_ascii_lowercase())
+                        .or_insert_with(|| path.clone());
+                }
+            }
+        }
+
         let dark_mode = settings
             .theme_dark
             .unwrap_or_else(twine_win::is_windows_dark_theme);
@@ -606,6 +620,8 @@ impl Controller {
             selected_rule_id: None,
             rules_filter: String::new(),
             cached_processes: Vec::new(),
+            known_process_paths,
+            installed_paths_scanned: false,
             geo_catalog: GeoCatalog::default(),
             geo_catalog_loaded: false,
             exe_icon_cache: Mutex::new(HashMap::new()),
@@ -1214,9 +1230,7 @@ fn resolve_geo_dat_paths(
         if user_path.is_file() {
             return Some(user_path);
         }
-        cores_dir
-            .map(|c| c.join(filename))
-            .filter(|p| p.is_file())
+        cores_dir.map(|c| c.join(filename)).filter(|p| p.is_file())
     };
     (pick("geosite.dat"), pick("geoip.dat"))
 }

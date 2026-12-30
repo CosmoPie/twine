@@ -831,6 +831,7 @@ fn insert_security_settings(
 /// Builds an explicit Xray `dns` block + matching `dns-in` routing rules so standalone Xray
 /// never leaks domains to Windows ISP DNS, properly brackets IPv6 `DoH` literals, keeps `direct_server`
 /// direct, and routes `DoH` through the proxy/balancer even when `final_action == Direct`.
+#[allow(clippy::too_many_lines)]
 fn build_xray_dns(
     nodes: &[&Node],
     ctx: &BuildContext,
