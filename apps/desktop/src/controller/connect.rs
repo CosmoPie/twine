@@ -16,6 +16,10 @@ pub(super) enum StartOutcome {
     Cancelled,
 }
 
+fn should_clear_twine_sysproxy_before_tun(inbound_mode: InboundMode) -> bool {
+    matches!(inbound_mode, InboundMode::Tun)
+}
+
 fn format_service_readiness_error(
     service_running: bool,
     found_proto: Option<u32>,
@@ -422,6 +426,17 @@ impl Controller {
                     }
                     self.stop_proxy_guard();
                     self.proxy_guard = spawn_proxy_guard(self.sysproxy.backup_path());
+                } else if should_clear_twine_sysproxy_before_tun(self.settings.inbound_mode) {
+                    self.stop_proxy_guard();
+                    match self.sysproxy.reset_if_twine_owned() {
+                        Ok(true) => self.push_app_log(
+                            "Cleared stale Twine loopback System Proxy for pure TUN mode.",
+                        ),
+                        Ok(false) => {}
+                        Err(err) => self.push_app_log(format!(
+                            "Warning: failed to clear stale System Proxy before pure TUN: {err}"
+                        )),
+                    }
                 }
                 StartOutcome::Started
             }
@@ -1292,6 +1307,15 @@ impl Controller {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn should_clear_twine_sysproxy_only_in_pure_tun_mode() {
+        assert!(should_clear_twine_sysproxy_before_tun(InboundMode::Tun));
+        assert!(!should_clear_twine_sysproxy_before_tun(
+            InboundMode::SystemProxy
+        ));
+        assert!(!should_clear_twine_sysproxy_before_tun(InboundMode::Mixed));
+    }
 
     #[test]
     fn service_readiness_error_distinguishes_protocol_mismatch_from_timeout() {
