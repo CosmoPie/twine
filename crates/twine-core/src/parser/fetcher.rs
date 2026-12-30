@@ -241,7 +241,7 @@ pub async fn fetch_subscription_url_with_timeout(
         .await
         .map_err(FetchError::InvalidUrl)?;
 
-    let default_ua = format!("Twine/0.1.0 (sing-box/{SING_BOX_VERSION}; Xray/{XRAY_CORE_VERSION})");
+    let default_ua = format!("Twine/0.2.0 (sing-box/{SING_BOX_VERSION}; Xray/{XRAY_CORE_VERSION})");
     let ua = custom_user_agent
         .map(str::trim)
         .filter(|s| !s.is_empty())

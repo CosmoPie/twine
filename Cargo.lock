@@ -5333,7 +5333,7 @@ dependencies = [
 
 [[package]]
 name = "twine-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -5353,7 +5353,7 @@ dependencies = [
 
 [[package]]
 name = "twine-desktop"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "image",
@@ -5369,7 +5369,7 @@ dependencies = [
 
 [[package]]
 name = "twine-ipc"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -5380,7 +5380,7 @@ dependencies = [
 
 [[package]]
 name = "twine-service"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "twine-core",
@@ -5392,7 +5392,7 @@ dependencies = [
 
 [[package]]
 name = "twine-win"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "image",
  "rqrr",

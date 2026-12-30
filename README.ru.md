@@ -43,8 +43,8 @@
 
 Актуальную сборку для Windows 11 (x64) можно скачать в разделе [**Releases**](https://github.com/CosmoPie/twine/releases/latest):
 
-- **Установщик (`Twine-0.1.0-win64-setup.exe`)** — рекомендуемый вариант. Позволяет выбрать папку установки, по желанию ставит службу `TwineService` (TUN работает без ежедневных запросов UAC) и схему `twine://`, а при удалении чисто убирает за собой всё, не затрагивая сторонние программы.
-- **Portable (`Twine-0.1.0-win64-portable.zip`)** — распакуйте в любую папку и запустите `twine.exe`. Контрольные суммы приложены в `SHA256SUMS.txt`.
+- **Установщик (`Twine-0.2.0-win64-setup.exe`)** — рекомендуемый вариант. Позволяет выбрать папку установки, по желанию ставит службу `TwineService` (TUN работает без ежедневных запросов UAC) и схему `twine://`, а при удалении чисто убирает за собой всё, не затрагивая сторонние программы.
+- **Portable (`Twine-0.2.0-win64-portable.zip`)** — распакуйте в любую папку и запустите `twine.exe`. Контрольные суммы приложены в `SHA256SUMS.txt`.
 
 > **Примечание:** так как Twine — независимый open-source проект без платной цифровой подписи, при первом запуске Windows SmartScreen может показать предупреждение (*Подробнее → Выполнить в любом случае*). Вы всегда можете сверить SHA-256 или собрать клиент из исходников самостоятельно.
 
@@ -106,7 +106,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
 # Собрать portable-релиз (+ флаг -BuildInstaller для сборки setup.exe)
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 0.1.0
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 0.2.0
 ```
 
 Техническая документация: [Архитектура](docs/architecture.md) · [Схемы ядер](docs/core-schemas.md) · [Отчёт аудита безопасности](docs/AUDIT_VERIFICATION_REPORT.md) · [Участие в разработке](CONTRIBUTING.md)

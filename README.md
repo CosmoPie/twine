@@ -43,8 +43,8 @@ Most proxy clients force an awkward choice: either a minimal one-button app wher
 
 Grab the latest Windows 11 (x64) build from the [**Releases page**](https://github.com/CosmoPie/twine/releases/latest):
 
-- **Installer (`Twine-0.1.0-win64-setup.exe`)** — recommended. Lets you pick the install path, optionally registers `TwineService` (so TUN mode works without daily UAC prompts) and `twine://` links, and includes a clean uninstaller that removes everything without touching other apps.
-- **Portable (`Twine-0.1.0-win64-portable.zip`)** — unzip anywhere and run `twine.exe`. Checksums are in `SHA256SUMS.txt`.
+- **Installer (`Twine-0.2.0-win64-setup.exe`)** — recommended. Lets you pick the install path, optionally registers `TwineService` (so TUN mode works without daily UAC prompts) and `twine://` links, and includes a clean uninstaller that removes everything without touching other apps.
+- **Portable (`Twine-0.2.0-win64-portable.zip`)** — unzip anywhere and run `twine.exe`. Checksums are in `SHA256SUMS.txt`.
 
 > **Note:** Because Twine is an independent open-source project without a paid code-signing certificate, Windows SmartScreen may show a warning on first launch (*More info → Run anyway*). You can always verify the SHA-256 checksum or build directly from source below.
 
@@ -106,7 +106,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 
 # Build portable release (+ add -BuildInstaller for the Inno Setup .exe)
-powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 0.1.0
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\build-release.ps1 -Version 0.2.0
 ```
 
 Technical docs for contributors: [Architecture](docs/architecture.md) · [Core Schemas](docs/core-schemas.md) · [Security Audit Report](docs/AUDIT_VERIFICATION_REPORT.md) · [Contributing](CONTRIBUTING.md)

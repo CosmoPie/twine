@@ -156,7 +156,7 @@ pub async fn measure_ookla_speed_via_socks5(
     let Ok(client) = reqwest::Client::builder()
         .proxy(proxy)
         .timeout(timeout)
-        .user_agent("Twine/0.1.0")
+        .user_agent("Twine/0.2.0")
         .build()
     else {
         return SpeedResult::default();

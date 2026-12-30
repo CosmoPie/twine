@@ -5,6 +5,28 @@ All notable changes to **Twine** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.2.0] - 2026-12-30
+
+### Fixed
+- **Pure TUN mode on Windows 11:**
+  - Switched `sing-box` TUN inbound stack from `"mixed"` to `"gvisor"` (`mtu: 9000`, `endpoint_independent_nat: true`) to prevent TCP hangs under Windows Public Firewall.
+  - Made TUN addressing strategy-aware: IPv4-only (`172.19.0.1/30`) with `AAAA` `NOERROR` suppression when `PreferIpv4`/`Ipv4Only` is selected (eliminating IPv6 blackhole resets on IPv4-only networks), while keeping dual-stack for `PreferIpv6`/`Ipv6Only`.
+  - Added `find_process: true`, raw `port: 53` `hijack-dns`, direct-rule DNS mirroring in both `RealIP` and `FakeIP` modes, and automatic cleanup of stale Twine loopback System Proxy entries when connecting in pure `TUN` mode.
+- **Logical-OR multi-matcher routing rules:**
+  - Compiled multi-matcher `RoutingRule` entries as `type: "logical", mode: "or"` in `sing-box`, and split combined `domain`/`ip` rules into separate OR rules in `Xray`.
+  - Emitted only actively referenced `.srs` rule-sets into `route.rule_set`.
+- **Persistent process icons in Routing Rules:**
+  - Added fast Windows Registry discovery for closed applications (`App Paths`, `Uninstall` `DisplayIcon`/`InstallLocation` including Squirrel `app-*` folders, and `MuiCache`).
+  - Switched icon extraction to thread-safe `ExtractIconExW` (32×32 large icon with `SHGetFileInfoW` fallback), persisted `RoutingProfile.process_icon_hints` on explicit rule edits, stopped overwriting known paths, and stopped caching `None` misses permanently.
+- **Eliminated blinding white startup flash:**
+  - Added `DWMWA_CLOAK`, synchronous `DWMWA_USE_IMMERSIVE_DARK_MODE` + `DWMWA_CAPTION_COLOR`, and immediate theme-colored background painting on first `show()`, uncloaking strictly after Slint's first `RenderingState::AfterRendering` frame.
+
+### Added
+- **Full Geo database catalog & on-demand `.srs` compilation:**
+  - Added zero-dependency pure-Rust protobuf reader (`twine-core::storage::geo_dat`) exposing all downloaded `geosite.dat` (1,572+ categories) and `geoip.dat` (261+ countries/services) tags with smart ranking, country/service descriptions, entry counts, and popover header totals.
+  - Automatically compiles selected `geosite`/`geoip` tags once on demand via `sing-box.exe rule-set compile` into local `rules/compiled/*.srs` files (zero SSD writes on subsequent connects, full `twine-svc.exe` IPC security compliance, auto-invalidation on `.dat` updates).
+  - Wired `XRAY_LOCATION_ASSET` for pure `Xray` mode when both `.dat` files exist in user rules storage.
+
 ## [0.1.0] - 2026-12-26
 
 ### Added

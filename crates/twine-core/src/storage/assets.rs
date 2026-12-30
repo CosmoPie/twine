@@ -312,7 +312,7 @@ impl LocalRuleAssetManager {
 
         let client = reqwest::Client::builder()
             .timeout(Duration::from_secs(60))
-            .user_agent("Twine/0.1.0")
+            .user_agent("Twine/0.2.0")
             .redirect(safe_redirect_policy(true))
             .resolve_to_addrs(&host, &pinned_addrs)
             .build()

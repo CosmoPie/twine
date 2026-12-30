@@ -81,7 +81,7 @@ pub async fn check_for_updates(
 
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(8))
-        .user_agent("Twine-Updater/0.1.0")
+        .user_agent("Twine-Updater/0.2.0")
         .redirect(safe_redirect_policy(true))
         .build()
         .map_err(|err| format!("HTTP client error: {}", err.without_url()))?;
