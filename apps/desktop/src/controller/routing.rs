@@ -477,10 +477,123 @@ impl Controller {
         }
     }
 
+    pub(super) async fn ensure_geo_catalog_loaded(&mut self) {
+        if self.geo_catalog_loaded {
+            return;
+        }
+        let (geosite_path, geoip_path) =
+            resolve_geo_dat_paths(self.assets.rules_dir(), self.cores_dir.as_deref());
+        let loaded = tokio::task::spawn_blocking(move || {
+            let geosite = geosite_path
+                .as_deref()
+                .and_then(|p| list_geosite_tags(p).ok())
+                .unwrap_or_default();
+            let geoip = geoip_path
+                .as_deref()
+                .and_then(|p| list_geoip_tags(p).ok())
+                .unwrap_or_default();
+            GeoCatalog { geosite, geoip }
+        })
+        .await;
+        if let Ok(catalog) = loaded {
+            self.geo_catalog = catalog;
+            self.geo_catalog_loaded = true;
+        }
+    }
+
+    pub(super) async fn ensure_profile_geo_rules_compiled(
+        &self,
+        profile: &RoutingProfile,
+    ) -> Result<(), String> {
+        let installed: BTreeSet<String> = self
+            .assets
+            .installed_refs()
+            .into_iter()
+            .filter(|r| r.format == RuleSetFormat::Srs)
+            .map(|r| r.tag)
+            .collect();
+
+        let mut missing: Vec<(bool, String, String)> = Vec::new();
+        for rule in &profile.rules {
+            if !rule.enabled {
+                continue;
+            }
+            for tag in &rule.geosite_tags {
+                if resolve_geo_ruleset_tag(false, tag, &installed).is_none() {
+                    let compiled_tag = geo_compiled_tag(false, tag);
+                    if !missing.iter().any(|(_, _, ct)| ct == &compiled_tag) {
+                        missing.push((false, tag.clone(), compiled_tag));
+                    }
+                }
+            }
+            for tag in &rule.geoip_tags {
+                if resolve_geo_ruleset_tag(true, tag, &installed).is_none() {
+                    let compiled_tag = geo_compiled_tag(true, tag);
+                    if !missing.iter().any(|(_, _, ct)| ct == &compiled_tag) {
+                        missing.push((true, tag.clone(), compiled_tag));
+                    }
+                }
+            }
+        }
+        if missing.is_empty() {
+            return Ok(());
+        }
+
+        let Some(cores_dir) = self.cores_dir.clone() else {
+            return Err("Core binaries (sing-box.exe) not found to compile geo rules.".to_owned());
+        };
+        let (geosite_path, geoip_path) =
+            resolve_geo_dat_paths(self.assets.rules_dir(), Some(&cores_dir));
+        let assets = self.assets.clone();
+
+        tokio::task::spawn_blocking(move || -> Result<(), String> {
+            for (is_geoip, raw_tag, compiled_tag) in missing {
+                let out_path = assets.compiled_srs_path(&compiled_tag);
+                if is_geoip {
+                    let dat = geoip_path.as_deref().ok_or_else(|| {
+                        format!(
+                            "geoip.dat is not downloaded (needed for geoip:{raw_tag}). Download it in Routing > Profile > Databases."
+                        )
+                    })?;
+                    let cidrs = extract_geoip_tag(dat, &raw_tag)
+                        .map_err(|e| format!("Failed to read geoip.dat for '{raw_tag}': {e}"))?
+                        .ok_or_else(|| format!("geoip:{raw_tag} was not found in geoip.dat"))?;
+                    if cidrs.is_empty() {
+                        return Err(format!("geoip:{raw_tag} contains no IP ranges"));
+                    }
+                    let src = geoip_to_srs_source_json(&cidrs);
+                    compile_ruleset_srs(&cores_dir, &src, &out_path)
+                        .map_err(|e| format!("Failed to compile geoip:{raw_tag}: {e}"))?;
+                } else {
+                    let dat = geosite_path.as_deref().ok_or_else(|| {
+                        format!(
+                            "geosite.dat is not downloaded (needed for geosite:{raw_tag}). Download it in Routing > Profile > Databases."
+                        )
+                    })?;
+                    let rules = extract_geosite_tag(dat, &raw_tag)
+                        .map_err(|e| format!("Failed to read geosite.dat for '{raw_tag}': {e}"))?
+                        .ok_or_else(|| format!("geosite:{raw_tag} was not found in geosite.dat"))?;
+                    if rules.is_empty() {
+                        return Err(format!("geosite:{raw_tag} contains no domain rules"));
+                    }
+                    let src = geosite_to_srs_source_json(&rules);
+                    compile_ruleset_srs(&cores_dir, &src, &out_path)
+                        .map_err(|e| format!("Failed to compile geosite:{raw_tag}: {e}"))?;
+                }
+            }
+            Ok(())
+        })
+        .await
+        .map_err(|e| format!("Geo rule compilation task failed: {e}"))?
+    }
+
     pub(super) async fn handle_update_rule_entry_draft(&mut self, kind_str: &str, draft: &str) {
         let kind = EntryKind::from_label(kind_str).unwrap_or(EntryKind::Suffix);
         if matches!(kind, EntryKind::Process | EntryKind::Path) {
             self.ensure_processes_cached().await;
+        }
+        if matches!(kind, EntryKind::GeoSite | EntryKind::GeoIp) {
+            self.ensure_geo_catalog_loaded().await;
         }
         let installed_tags: Vec<String> = self
             .assets
@@ -488,8 +601,13 @@ impl Controller {
             .into_iter()
             .map(|r| r.tag)
             .collect();
-        let suggestions: Vec<RuleSuggestionData> =
-            build_typed_suggestions(kind, draft, &self.cached_processes, &installed_tags);
+        let (suggestions, total_count): (Vec<RuleSuggestionData>, usize) = build_typed_suggestions(
+            kind,
+            draft,
+            &self.cached_processes,
+            &installed_tags,
+            &self.geo_catalog,
+        );
         let prepared: Vec<PreparedSuggestion> = suggestions
             .into_iter()
             .map(|s| {
@@ -503,6 +621,7 @@ impl Controller {
             })
             .collect();
         let label = kind.label();
+        let total_i32 = i32::try_from(total_count).unwrap_or(i32::MAX);
         let _ = self.ui.upgrade_in_event_loop(move |win| {
             let items: Vec<RuleSuggestionItem> = prepared
                 .into_iter()
@@ -520,6 +639,7 @@ impl Controller {
                 .collect();
             let data = win.global::<AppData>();
             data.set_rule_input_detected_kind(label.into());
+            data.set_rule_suggestions_total(total_i32);
             data.set_rule_suggestions(ModelRc::new(VecModel::from(items)));
         });
     }
@@ -577,6 +697,14 @@ impl Controller {
                 data.set_rule_suggestions(ModelRc::new(VecModel::from(Vec::new())));
             });
             if self.editing_is_active() {
+                if self.settings.proxy_mode == ProxyMode::Rule
+                    && self.settings.core_mode != CoreMode::Xray
+                {
+                    let profile = self.effective_routing_profile();
+                    if let Err(err) = self.ensure_profile_geo_rules_compiled(&profile).await {
+                        self.set_routing_notice(err);
+                    }
+                }
                 self.refresh_raw_preview();
                 self.reconnect_if_running().await;
             }
@@ -605,6 +733,15 @@ impl Controller {
                 self.sync_routing_ui();
                 self.set_routing_notice("");
                 if self.editing_is_active() {
+                    if matches!(kind, EntryKind::GeoSite | EntryKind::GeoIp)
+                        && self.settings.proxy_mode == ProxyMode::Rule
+                        && self.settings.core_mode != CoreMode::Xray
+                    {
+                        let profile = self.effective_routing_profile();
+                        if let Err(err) = self.ensure_profile_geo_rules_compiled(&profile).await {
+                            self.set_routing_notice(err);
+                        }
+                    }
                     self.refresh_raw_preview();
                     self.reconnect_if_running().await;
                 }
@@ -772,6 +909,10 @@ impl Controller {
                     rs.tag,
                     rs.local_path.display()
                 ));
+                if tag == "geosite-dat" || tag == "geoip-dat" {
+                    self.geo_catalog_loaded = false;
+                    self.ensure_geo_catalog_loaded().await;
+                }
             }
             Err(err) => {
                 self.set_error_banner(format!("Failed to download '{tag}': {err}"));
@@ -863,6 +1004,20 @@ impl Controller {
     }
 
     pub(super) async fn handle_validate_raw_preview(&mut self) {
+        if self.settings.proxy_mode == ProxyMode::Rule
+            && self.settings.core_mode != CoreMode::Xray
+        {
+            let profile = self.effective_routing_profile();
+            if let Err(err) = self.ensure_profile_geo_rules_compiled(&profile).await {
+                let msg = format!("✗ {err}");
+                let _ = self.ui.upgrade_in_event_loop(move |win| {
+                    let data = win.global::<AppData>();
+                    data.set_raw_validation_ok(false);
+                    data.set_raw_validation_msg(msg.into());
+                });
+                return;
+            }
+        }
         self.refresh_raw_preview();
         let auto_members = self.resolve_active_auto_members();
         let single_node = if auto_members.is_none() {

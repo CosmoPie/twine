@@ -26,7 +26,7 @@ use slint::{
 use tokio::sync::{mpsc, watch};
 use twine_core::builder::{
     BuildContext, ClashApiEndpoint, CompiledPreview, ExecutionPlan, LocalSocksEndpoint,
-    TandemPlanner,
+    TandemPlanner, singbox::{geo_compiled_tag, resolve_geo_ruleset_tag},
 };
 use twine_core::model::{
     AccentColor, AppSettings, AutoSelectGroup, AutoSelectIcon, AutoSelectListMode, CoreMode,
@@ -44,27 +44,31 @@ use twine_core::probe::{SpeedResult, probe_tcp_batch_with_cancel};
 use twine_core::runtime::{
     CoreRunner, CoreState, ProcessEnumerator, RunningProcess, SystemProxyAdapter,
 };
-use twine_core::storage::{ConfigStore, JsonFileStore, LocalRuleAssetManager};
+use twine_core::storage::{
+    ConfigStore, JsonFileStore, LocalRuleAssetManager, extract_geoip_tag, extract_geosite_tag,
+    geoip_to_srs_source_json, geosite_to_srs_source_json, list_geoip_tags, list_geosite_tags,
+};
 use twine_core::telemetry::{
     ActiveConnection, ClashApiClient, ConnectionsSnapshot, LogRingBuffer, LogSource,
     TrafficHistory, TrafficSample,
 };
 use twine_win::{
     CoreKind, ElevatedRunOutcome, ServiceIpcClient, WinCoreRunner, WinProcessEnumerator,
-    WinSystemProxy, WinTrayIcon, app_data_dir, clean_network_traces, copy_text_to_clipboard,
-    decode_qr_from_file, decode_qr_from_screen, documents_dir, extract_exe_icon_rgba,
-    find_cores_dir, install_service_elevated, install_service_elevated_with_cancel,
-    pick_qr_image_file, probe_icmp_batch_with_cancel, probe_speed_provider_batched_with_cancel,
-    probe_url_delay_batched_with_cancel, read_text_from_clipboard, scan_network_traces,
-    spawn_proxy_guard, uninstall_service_elevated, validate_core_config,
+    WinSystemProxy, WinTrayIcon, app_data_dir, clean_network_traces, compile_ruleset_srs,
+    copy_text_to_clipboard, decode_qr_from_file, decode_qr_from_screen, documents_dir,
+    extract_exe_icon_rgba, find_cores_dir, install_service_elevated,
+    install_service_elevated_with_cancel, pick_qr_image_file, probe_icmp_batch_with_cancel,
+    probe_speed_provider_batched_with_cancel, probe_url_delay_batched_with_cancel,
+    read_text_from_clipboard, scan_network_traces, spawn_proxy_guard, uninstall_service_elevated,
+    validate_core_config,
 };
 use uuid::Uuid;
 
 use crate::presets::{ROUTING_PRESET_TEMPLATES, build_profile_from_template};
 use crate::qr_ui::render_qr_buffer;
 use crate::rule_editor::{
-    EntryKind, RuleEntryData, RuleSuggestionData, build_typed_suggestions, collect_entries,
-    count_entries, parse_typed_entry, push_entry, remove_entry,
+    EntryKind, GeoCatalog, RuleEntryData, RuleSuggestionData, build_typed_suggestions,
+    collect_entries, count_entries, parse_typed_entry, push_entry, remove_entry,
 };
 use crate::textures::{DialState, render_country_flag, render_dial_ticks};
 use crate::tray::{TrayIconState, render_tray_icon_rgba};
@@ -481,6 +485,8 @@ pub struct Controller {
     selected_rule_id: Option<Uuid>,
     rules_filter: String,
     cached_processes: Vec<RunningProcess>,
+    geo_catalog: GeoCatalog,
+    geo_catalog_loaded: bool,
     exe_icon_cache: Mutex<HashMap<String, Option<IconRgba>>>,
     node_pings: HashMap<Uuid, PingStatus>,
     node_speeds: HashMap<Uuid, SpeedResult>,
@@ -554,7 +560,7 @@ impl Controller {
         }
 
         let on_log = make_log_notifier(&ui, &logs, &last_log_push, &window_visible);
-        let (cores_dir, runner) = locate_runner(&logs, on_log);
+        let (cores_dir, runner) = locate_runner(&logs, on_log, assets.rules_dir().to_path_buf());
 
         let editing_routing_id = settings
             .active_routing_profile_id
@@ -600,6 +606,8 @@ impl Controller {
             selected_rule_id: None,
             rules_filter: String::new(),
             cached_processes: Vec::new(),
+            geo_catalog: GeoCatalog::default(),
+            geo_catalog_loaded: false,
             exe_icon_cache: Mutex::new(HashMap::new()),
             node_pings: HashMap::new(),
             node_speeds: HashMap::new(),
@@ -1172,6 +1180,7 @@ fn make_log_notifier(
 fn locate_runner(
     logs: &Arc<Mutex<LogRingBuffer>>,
     on_log: Arc<dyn Fn() + Send + Sync>,
+    rules_dir: PathBuf,
 ) -> (Option<PathBuf>, Option<Arc<WinCoreRunner>>) {
     match find_cores_dir() {
         Ok(dir) => {
@@ -1181,11 +1190,10 @@ fn locate_runner(
                     format!("Cores located at {}", dir.display()),
                 );
             }
-            let r = Arc::new(WinCoreRunner::new(
-                dir.clone(),
-                Arc::clone(logs),
-                Some(on_log),
-            ));
+            let r = Arc::new(
+                WinCoreRunner::new(dir.clone(), Arc::clone(logs), Some(on_log))
+                    .with_xray_asset_dir(rules_dir),
+            );
             (Some(dir), Some(r))
         }
         Err(err) => {
@@ -1195,6 +1203,22 @@ fn locate_runner(
             (None, None)
         }
     }
+}
+
+fn resolve_geo_dat_paths(
+    rules_dir: &std::path::Path,
+    cores_dir: Option<&std::path::Path>,
+) -> (Option<PathBuf>, Option<PathBuf>) {
+    let pick = |filename: &str| {
+        let user_path = rules_dir.join(filename);
+        if user_path.is_file() {
+            return Some(user_path);
+        }
+        cores_dir
+            .map(|c| c.join(filename))
+            .filter(|p| p.is_file())
+    };
+    (pick("geosite.dat"), pick("geoip.dat"))
 }
 
 fn compile_active_plan(

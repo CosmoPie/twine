@@ -1218,9 +1218,9 @@ export component RoutingView inherits Rectangle {
                                             : (root.selected-entry-kind == "path"
                                                 ? "Executable paths"
                                                 : (root.selected-entry-kind == "geoip"
-                                                    ? "GeoIP tags"
+                                                    ? (AppData.rule-suggestions-total > 0 ? "GeoIP tags · \{AppData.rule-suggestions-total}" : "GeoIP tags")
                                                     : (root.selected-entry-kind == "geosite"
-                                                        ? "GeoSite categories"
+                                                        ? (AppData.rule-suggestions-total > 0 ? "GeoSite categories · \{AppData.rule-suggestions-total}" : "GeoSite categories")
                                                         : (root.selected-entry-kind == "ruleset"
                                                             ? "Local rule-sets"
                                                             : (root.selected-entry-kind == "ip/cidr"
