@@ -35,8 +35,9 @@ use twine_win::{
     WinSystemProxy, WinTrayIcon, XButtonHook, XRAY_CORE_VERSION, app_data_dir,
     are_windows_animations_enabled, bring_window_to_front, configure_tray_flyout_hwnd,
     forward_to_running_instance, install_console_ctrl_cleanup, is_deep_link_arg,
-    is_windows_dark_theme, position_and_show_flyout, primary_monitor_refresh_hz,
-    run_emergency_cleanup, run_proxy_guard, set_window_dark_titlebar,
+    is_windows_dark_theme, paint_window_background, position_and_show_flyout,
+    primary_monitor_refresh_hz, run_emergency_cleanup, run_proxy_guard, set_window_cloaked,
+    set_window_dark_titlebar,
 };
 
 use controller::{
@@ -130,6 +131,7 @@ fn main() -> Result<()> {
     let tray_visible = Arc::new(AtomicBool::new(false));
     let tray_reveal_gen = Arc::new(AtomicU64::new(0));
     let tray_last_dismiss: Arc<Mutex<Option<Instant>>> = Arc::new(Mutex::new(None));
+    let main_initial_shown = Arc::new(AtomicBool::new(false));
 
     // Spawn native Win32 tray icon: left-click opens main window, right-click opens Twine flyout.
     let win_tray = {
@@ -140,6 +142,7 @@ fn main() -> Result<()> {
         let gen_ev = Arc::clone(&tray_reveal_gen);
         let last_dismiss_ev = Arc::clone(&tray_last_dismiss);
         let high_res_ev = Arc::clone(&high_res_slot);
+        let initial_shown_ev = Arc::clone(&main_initial_shown);
         Arc::new(WinTrayIcon::spawn(
             render_tray_icon_rgba(TrayIconState::Disconnected),
             "Twine — Disconnected".to_owned(),
@@ -151,6 +154,7 @@ fn main() -> Result<()> {
                     let vis_l = Arc::clone(&visible_ev);
                     let gen_l = Arc::clone(&gen_ev);
                     let hr_l = Arc::clone(&high_res_ev);
+                    let shown_l = Arc::clone(&initial_shown_ev);
                     let _ = slint::invoke_from_event_loop(move || {
                         if let Some(t) = tray_w.upgrade() {
                             hide_tray_flyout(&t, &vis_l, &gen_l);
@@ -158,12 +162,7 @@ fn main() -> Result<()> {
                             vis_l.store(false, Ordering::Relaxed);
                         }
                         if let Some(win) = win_w.upgrade() {
-                            win.set_window_revealed(false);
-                            let _ = win.show();
-                            if let Some(hwnd) = extract_win32_hwnd(&win) {
-                                bring_window_to_front(hwnd);
-                            }
-                            trigger_window_reveal(&win);
+                            show_main_window(&win, &shown_l);
                             if win.global::<AppData>().get_settings_high_refresh_rate()
                                 && let Ok(mut guard) = hr_l.lock()
                                 && guard.is_none()
@@ -282,6 +281,7 @@ fn main() -> Result<()> {
         &tray_visible,
         &tray_reveal_gen,
         &connect_cancel,
+        &main_initial_shown,
     );
 
     let history = Rc::new(RefCell::new(NavHistory::default()));
@@ -303,9 +303,11 @@ fn main() -> Result<()> {
         let vis_si = Arc::clone(&tray_visible);
         let gen_si = Arc::clone(&tray_reveal_gen);
         let hr_si = Arc::clone(&high_res_slot);
+        let shown_si = Arc::clone(&main_initial_shown);
         single_instance.spawn_listener(move |msg| {
             let tx_ev = tx_si.clone();
             let hr_ev = Arc::clone(&hr_si);
+            let shown_ev = Arc::clone(&shown_si);
             if msg == "QUIT" {
                 let tray_q = tray_si.clone();
                 let vis_q = Arc::clone(&vis_si);
@@ -320,12 +322,7 @@ fn main() -> Result<()> {
                 });
             } else if msg == "ACTIVATE" {
                 let _ = win_si.upgrade_in_event_loop(move |win| {
-                    win.set_window_revealed(false);
-                    let _ = win.show();
-                    if let Some(hwnd) = extract_win32_hwnd(&win) {
-                        bring_window_to_front(hwnd);
-                    }
-                    trigger_window_reveal(&win);
+                    show_main_window(&win, &shown_ev);
                     if win.global::<AppData>().get_settings_high_refresh_rate()
                         && let Ok(mut guard) = hr_ev.lock()
                         && guard.is_none()
@@ -337,10 +334,7 @@ fn main() -> Result<()> {
             } else if is_deep_link_arg(&msg) {
                 let _ = tx_si.send(UiCommand::DeepLinkImport(msg));
                 let _ = win_si.upgrade_in_event_loop(move |win| {
-                    let _ = win.show();
-                    if let Some(hwnd) = extract_win32_hwnd(&win) {
-                        bring_window_to_front(hwnd);
-                    }
+                    show_main_window(&win, &shown_ev);
                     if win.global::<AppData>().get_settings_high_refresh_rate()
                         && let Ok(mut guard) = hr_ev.lock()
                         && guard.is_none()
@@ -368,9 +362,7 @@ fn main() -> Result<()> {
     if start_hidden {
         let _ = tx.send(UiCommand::WindowVisibility(false));
     } else {
-        window.set_window_revealed(false);
-        window.show()?;
-        trigger_window_reveal(&window);
+        show_main_window(&window, &main_initial_shown);
     }
 
     let (hook_slot, hook_timer) = start_hwnd_hook_timer(
@@ -658,7 +650,69 @@ fn trigger_window_reveal(win: &AppWindow) {
     });
 }
 
-#[allow(clippy::too_many_lines)]
+/// Shows the main window without the blinding Win32 white startup flash.
+///
+/// On the very first `show()` (cold start or first restore after `--minimized`), immediately
+/// cloaks the HWND via `DWMWA_CLOAK`, applies the dark/light titlebar + caption color, and
+/// paints the client area with the theme canvas color. Uncloaks once the first Slint frame
+/// finishes rendering (`RenderingState::AfterRendering`), with a 350 ms safety fallback timer.
+fn show_main_window(win: &AppWindow, initial_shown: &Arc<AtomicBool>) {
+    win.set_window_revealed(false);
+    let _ = win.show();
+
+    if initial_shown.swap(true, Ordering::AcqRel) {
+        if let Some(hwnd) = extract_win32_hwnd(win) {
+            bring_window_to_front(hwnd);
+        }
+        trigger_window_reveal(win);
+        return;
+    }
+
+    let Some(hwnd) = extract_win32_hwnd(win) else {
+        trigger_window_reveal(win);
+        return;
+    };
+    let dark = win.global::<Theme>().get_dark_mode();
+    set_window_cloaked(hwnd, true);
+    set_window_dark_titlebar(hwnd, dark);
+    paint_window_background(hwnd, dark);
+
+    let uncloaked = Arc::new(AtomicBool::new(false));
+    let uncloak_render = Arc::clone(&uncloaked);
+    let weak_render = win.as_weak();
+    let notifier_ok = win
+        .window()
+        .set_rendering_notifier(move |state, _| {
+            if matches!(state, slint::RenderingState::AfterRendering)
+                && !uncloak_render.swap(true, Ordering::AcqRel)
+            {
+                let weak_ui = weak_render.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    set_window_cloaked(hwnd, false);
+                    bring_window_to_front(hwnd);
+                    if let Some(w) = weak_ui.upgrade() {
+                        trigger_window_reveal(&w);
+                    }
+                });
+            }
+        })
+        .is_ok();
+
+    let fallback_ms = if notifier_ok { 350 } else { 48 };
+    let uncloak_fb = Arc::clone(&uncloaked);
+    let weak_fb = win.as_weak();
+    slint::Timer::single_shot(Duration::from_millis(fallback_ms), move || {
+        if !uncloak_fb.swap(true, Ordering::AcqRel) {
+            set_window_cloaked(hwnd, false);
+            bring_window_to_front(hwnd);
+            if let Some(w) = weak_fb.upgrade() {
+                trigger_window_reveal(&w);
+            }
+        }
+    });
+}
+
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 fn wire_tray_callbacks(
     tray: &TrayApp,
     window: &AppWindow,
@@ -667,6 +721,7 @@ fn wire_tray_callbacks(
     tray_visible: &Arc<AtomicBool>,
     tray_reveal_gen: &Arc<AtomicU64>,
     connect_cancel: &SharedConnectCancel,
+    main_initial_shown: &Arc<AtomicBool>,
 ) {
     {
         let win_weak = window.as_weak();
@@ -675,6 +730,7 @@ fn wire_tray_callbacks(
         let high_res = Arc::clone(high_res_slot);
         let vis = Arc::clone(tray_visible);
         let rev_gen = Arc::clone(tray_reveal_gen);
+        let shown = Arc::clone(main_initial_shown);
         tray.on_open_window(move || {
             if let Some(t) = tray_weak.upgrade() {
                 hide_tray_flyout(&t, &vis, &rev_gen);
@@ -682,12 +738,7 @@ fn wire_tray_callbacks(
                 vis.store(false, Ordering::Relaxed);
             }
             if let Some(win) = win_weak.upgrade() {
-                win.set_window_revealed(false);
-                let _ = win.show();
-                if let Some(hwnd) = extract_win32_hwnd(&win) {
-                    bring_window_to_front(hwnd);
-                }
-                trigger_window_reveal(&win);
+                show_main_window(&win, &shown);
                 if win.global::<AppData>().get_settings_high_refresh_rate()
                     && let Ok(mut guard) = high_res.lock()
                     && guard.is_none()

@@ -3,17 +3,22 @@
 use std::ffi::{OsStr, c_void};
 use std::os::windows::ffi::OsStrExt;
 
-use windows::Win32::Foundation::HWND;
-use windows::Win32::Graphics::Dwm::{DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute};
-use windows::Win32::Graphics::Gdi::{DEVMODEW, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW};
+use windows::Win32::Foundation::{COLORREF, HWND, RECT};
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CAPTION_COLOR, DWMWA_CLOAK, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute,
+};
+use windows::Win32::Graphics::Gdi::{
+    CreateSolidBrush, DEVMODEW, DeleteObject, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW,
+    FillRect, GetDC, ReleaseDC,
+};
 use windows::Win32::Media::{TIMERR_NOERROR, timeBeginPeriod, timeEndPeriod};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, REG_DWORD, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW,
     RegQueryValueExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    IsIconic, SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-    SetForegroundWindow, ShowWindow, SystemParametersInfoW,
+    GetClientRect, IsIconic, SPI_GETCLIENTAREAANIMATION, SW_RESTORE,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, ShowWindow, SystemParametersInfoW,
 };
 use windows::core::PCWSTR;
 
@@ -72,22 +77,78 @@ pub fn is_windows_dark_theme() -> bool {
     }
 }
 
-/// Applies Windows 11 native immersive dark or light titlebar chrome (`DWMWA_USE_IMMERSIVE_DARK_MODE`).
+/// Applies Windows 11 native immersive dark or light titlebar chrome (`DWMWA_USE_IMMERSIVE_DARK_MODE`)
+/// and matches the caption color (`DWMWA_CAPTION_COLOR`) to Twine's canvas (`#171717` / `#F3F3F3`).
 pub fn set_window_dark_titlebar(hwnd_raw: isize, dark: bool) {
     if hwnd_raw == 0 {
         return;
     }
     let hwnd = HWND(hwnd_raw as *mut c_void);
     let enabled: i32 = i32::from(dark);
-    // SAFETY: `hwnd` is a valid top-level window handle and `enabled` is a 4-byte Win32 BOOL.
-    let _ = unsafe {
-        DwmSetWindowAttribute(
+    let caption_color: u32 = if dark { 0x0017_1717 } else { 0x00F3_F3F3 };
+    // SAFETY: `hwnd` is a valid top-level window handle and both values are 4-byte Win32 scalars.
+    unsafe {
+        let _ = DwmSetWindowAttribute(
             hwnd,
             DWMWA_USE_IMMERSIVE_DARK_MODE,
             (&raw const enabled).cast::<c_void>(),
             u32::try_from(size_of::<i32>()).unwrap_or(4),
+        );
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_CAPTION_COLOR,
+            (&raw const caption_color).cast::<c_void>(),
+            u32::try_from(size_of::<u32>()).unwrap_or(4),
+        );
+    }
+}
+
+/// Cloaks or uncloaks a top-level window via DWM (`DWMWA_CLOAK`).
+///
+/// While cloaked, the window stays logically visible so the renderer initializes and draws
+/// its first frame normally, while DWM hides it from screen — eliminating the white Win32 startup flash.
+pub fn set_window_cloaked(hwnd_raw: isize, cloaked: bool) {
+    if hwnd_raw == 0 {
+        return;
+    }
+    let hwnd = HWND(hwnd_raw as *mut c_void);
+    let value: i32 = i32::from(cloaked);
+    // SAFETY: `hwnd` is a valid top-level window handle and `value` is a 4-byte Win32 BOOL.
+    let _ = unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_CLOAK,
+            (&raw const value).cast::<c_void>(),
+            u32::try_from(size_of::<i32>()).unwrap_or(4),
         )
     };
+}
+
+/// Immediately fills a window's client area with Twine's theme canvas (`#171717` dark / `#F3F3F3` light)
+/// so the OS never displays an unpainted white rectangle before the first Slint frame presents.
+pub fn paint_window_background(hwnd_raw: isize, dark: bool) {
+    if hwnd_raw == 0 {
+        return;
+    }
+    let hwnd = HWND(hwnd_raw as *mut c_void);
+    let color = COLORREF(if dark { 0x0017_1717 } else { 0x00F3_F3F3 });
+    let mut rect = RECT::default();
+    // SAFETY: `hwnd` is a valid window handle; DC and solid brush are released before returning.
+    unsafe {
+        if GetClientRect(hwnd, &raw mut rect).is_err() {
+            return;
+        }
+        let hdc = GetDC(Some(hwnd));
+        if hdc.is_invalid() {
+            return;
+        }
+        let brush = CreateSolidBrush(color);
+        if !brush.is_invalid() {
+            let _ = FillRect(hdc, &raw const rect, brush);
+            let _ = DeleteObject(brush.into());
+        }
+        let _ = ReleaseDC(Some(hwnd), hdc);
+    }
 }
 
 /// Queries the primary display's current refresh rate in Hz (falls back to `60` if unavailable).
@@ -182,5 +243,8 @@ mod tests {
     #[test]
     fn bring_window_to_front_ignores_null_hwnd() {
         bring_window_to_front(0);
+        set_window_cloaked(0, true);
+        set_window_cloaked(0, false);
+        paint_window_background(0, true);
     }
 }

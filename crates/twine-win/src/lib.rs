@@ -61,7 +61,8 @@ pub use single_instance::{
 pub use sysproxy::WinSystemProxy;
 pub use theme::{
     HighResTimerGuard, are_windows_animations_enabled, bring_window_to_front,
-    is_windows_dark_theme, primary_monitor_refresh_hz, set_window_dark_titlebar,
+    is_windows_dark_theme, paint_window_background, primary_monitor_refresh_hz, set_window_cloaked,
+    set_window_dark_titlebar,
 };
 pub use tray_icon::{
     FlyoutDismissHook, TrayClickEvent, WinTrayIcon, configure_tray_flyout_hwnd,
