@@ -437,10 +437,16 @@ fn rgba_to_hicon(rgba: &[u8], width: u32, height: u32) -> Option<HICON> {
 /// hidden from taskbar & Alt+Tab (`WS_EX_TOOLWINDOW | WS_EX_TOPMOST`), native rounded corners
 /// with DWM hardware shadow (`DWMWCP_ROUND`), and matching dark/light chrome.
 pub fn configure_tray_flyout_hwnd(hwnd_raw: isize, dark: bool) {
+    configure_tray_flyout_hwnd_ex(hwnd_raw, dark, false);
+}
+
+/// Same as [`configure_tray_flyout_hwnd`] with explicit OLED black caption support.
+pub fn configure_tray_flyout_hwnd_ex(hwnd_raw: isize, dark: bool, oled: bool) {
     if hwnd_raw == 0 {
         return;
     }
     let hwnd = HWND(hwnd_raw as *mut c_void);
+    let caption = crate::theme::canvas_color_bgr(dark, oled);
     // SAFETY: `hwnd` is a valid top-level Slint window handle on the UI thread.
     unsafe {
         let ex = GetWindowLongPtrW(hwnd, GWL_EXSTYLE);
@@ -455,6 +461,13 @@ pub fn configure_tray_flyout_hwnd(hwnd_raw: isize, dark: bool) {
             DWMWA_USE_IMMERSIVE_DARK_MODE,
             (&raw const dark_val).cast::<c_void>(),
             u32::try_from(size_of::<i32>()).unwrap_or(4),
+        );
+
+        let _ = DwmSetWindowAttribute(
+            hwnd,
+            windows::Win32::Graphics::Dwm::DWMWA_CAPTION_COLOR,
+            (&raw const caption).cast::<c_void>(),
+            u32::try_from(size_of::<u32>()).unwrap_or(4),
         );
 
         let corner: DWM_WINDOW_CORNER_PREFERENCE = DWMWCP_ROUND;

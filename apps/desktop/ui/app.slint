@@ -3,8 +3,9 @@ import { Theme } from "theme.slint";
 import {
     AppData, Logic, NodeItem, NoticeItem, SubGroup, SubEditItem, RoutingProfileRow, LogItem,
     RuleItem, RuleEntryItem, RuleSuggestionItem, ProcessItem, AssetItem, ConnectionItem, TrafficBar,
+    AppTrafficItem, PaletteItem,
     AutoSelectBtnItem, AutoSelectBtnRow, AutoSelectRowItem, PoolServerItem,
-    SelectOverlay, EntryTypeOverlay, NodeEditForm,
+    SelectOverlay, EntryTypeOverlay, TooltipOverlay, ToastOverlay, NodeEditForm,
 } from "globals.slint";
 import { TrayApp, TrayNodeItem, TrayProfileItem } from "tray.slint";
 import { RoutingView } from "views/routing.slint";
@@ -13,22 +14,27 @@ import { SettingsView } from "views/settings.slint";
 import { SubscriptionsView } from "views/subscriptions.slint";
 import { NodeEditorDialog } from "views/node_editor.slint";
 import { SubEditorDialog } from "views/sub_editor.slint";
+import { CommandPaletteDialog } from "views/command_palette.slint";
 import {
     TwineSection, TwineSpinner, TwineActivityBar,
     TwineMenuRow, TwineAutoSelectStrip, AutoSelectIconGlyph,
     TwineModalOverlay, TwineCollapse, TwineAnimatedPage, TwineSegTrack,
+    TwineTooltipPopup, TwineToastHost, TwineTrafficSparkline,
 } from "components.slint";
 
 export {
     Theme, AppData, Logic, NodeItem, NoticeItem, SubGroup, SubEditItem, RoutingProfileRow,
     LogItem, RuleItem, RuleEntryItem, RuleSuggestionItem, ProcessItem, AssetItem, ConnectionItem,
-    TrafficBar, TrayApp, TrayNodeItem, TrayProfileItem, AutoSelectBtnItem, AutoSelectBtnRow, AutoSelectRowItem,
-    PoolServerItem, SelectOverlay, EntryTypeOverlay, NodeEditForm,
+    TrafficBar, AppTrafficItem, PaletteItem,
+    TrayApp, TrayNodeItem, TrayProfileItem, AutoSelectBtnItem, AutoSelectBtnRow, AutoSelectRowItem,
+    PoolServerItem, SelectOverlay, EntryTypeOverlay, TooltipOverlay, ToastOverlay, NodeEditForm,
 }
 
 component RailIcon inherits Rectangle {
     in property <image> icon;
     in property <bool> active;
+    in property <string> tooltip-text: "";
+    in property <string> tooltip-shortcut: "";
     callback clicked();
 
     width: 34px;
@@ -51,7 +57,24 @@ component RailIcon inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => {
+            TooltipOverlay.open = false;
+            root.clicked();
+        }
+        changed has-hover => {
+            if (self.has-hover && root.tooltip-text != "") {
+                TooltipOverlay.text = root.tooltip-text;
+                TooltipOverlay.shortcut = root.tooltip-shortcut;
+                TooltipOverlay.anchor-x = root.absolute-position.x;
+                TooltipOverlay.anchor-y = root.absolute-position.y;
+                TooltipOverlay.anchor-w = root.width;
+                TooltipOverlay.anchor-h = root.height;
+                TooltipOverlay.placement = 0;
+                TooltipOverlay.open = true;
+            } else if (!self.has-hover && TooltipOverlay.text == root.tooltip-text) {
+                TooltipOverlay.open = false;
+            }
+        }
     }
 }
 
@@ -99,6 +122,8 @@ component SubtleIconBtn inherits Rectangle {
     in property <bool> active: false;
     in property <length> size: 28px;
     in property <length> icon-size: 14px;
+    in property <string> tooltip-text: "";
+    in property <string> tooltip-shortcut: "";
     callback clicked();
 
     width: root.size;
@@ -121,7 +146,24 @@ component SubtleIconBtn inherits Rectangle {
 
     touch := TouchArea {
         mouse-cursor: pointer;
-        clicked => { root.clicked(); }
+        clicked => {
+            TooltipOverlay.open = false;
+            root.clicked();
+        }
+        changed has-hover => {
+            if (self.has-hover && root.tooltip-text != "") {
+                TooltipOverlay.text = root.tooltip-text;
+                TooltipOverlay.shortcut = root.tooltip-shortcut;
+                TooltipOverlay.anchor-x = root.absolute-position.x;
+                TooltipOverlay.anchor-y = root.absolute-position.y;
+                TooltipOverlay.anchor-w = root.width;
+                TooltipOverlay.anchor-h = root.height;
+                TooltipOverlay.placement = 1;
+                TooltipOverlay.open = true;
+            } else if (!self.has-hover && TooltipOverlay.text == root.tooltip-text) {
+                TooltipOverlay.open = false;
+            }
+        }
     }
 }
 
@@ -376,6 +418,9 @@ export component AppWindow inherits Window {
     private property <bool> engine-menu-open: false;
     private property <length> engine-anchor-x: 0px;
     private property <length> engine-anchor-y: 0px;
+    private property <bool> routing-menu-open: false;
+    private property <length> routing-anchor-x: 0px;
+    private property <length> routing-anchor-y: 0px;
     private property <bool> sub-menu-open: false;
     private property <string> sub-menu-group-id: "";
     private property <string> sub-menu-group-title: "";
@@ -391,6 +436,7 @@ export component AppWindow inherits Window {
     private property <string> node-menu-name: "";
     private property <string> node-menu-badge: "";
     private property <string> node-menu-server: "";
+    private property <bool> node-menu-favorite: false;
     private property <length> node-menu-anchor-x: 0px;
     private property <length> node-menu-anchor-y: 0px;
     private property <string> delete-confirm-id: "";
@@ -409,10 +455,12 @@ export component AppWindow inherits Window {
 
     function close-all-menus() {
         root.engine-menu-open = false;
+        root.routing-menu-open = false;
         root.sub-menu-open = false;
         root.node-menu-open = false;
         SelectOverlay.open = false;
         EntryTypeOverlay.open = false;
+        TooltipOverlay.open = false;
     }
 
     private property <bool> sync-dark-mode: Theme.dark-mode;
@@ -471,14 +519,18 @@ export component AppWindow inherits Window {
 
     forward-focus: main-focus;
 
-    private property <bool> any-modal-open: AppData.sub-editor-open || AppData.node-editor-open || root.delete-modal-open || AppData.qr-modal-open;
+    private property <bool> any-modal-open: AppData.sub-editor-open || AppData.node-editor-open || root.delete-modal-open || AppData.qr-modal-open || AppData.cmd-palette-open;
 
     main-focus := FocusScope {
         capture-key-pressed(ev) => {
             // Escape: always dismiss top-most dropdown overlay BEFORE closing modal dialogs.
             if (ev.text == Key.Escape) {
-                if (SelectOverlay.open || EntryTypeOverlay.open || root.engine-menu-open || root.sub-menu-open || root.node-menu-open) {
+                if (SelectOverlay.open || EntryTypeOverlay.open || root.engine-menu-open || root.routing-menu-open || root.sub-menu-open || root.node-menu-open) {
                     root.close-all-menus();
+                    return accept;
+                }
+                if (AppData.cmd-palette-open) {
+                    AppData.cmd-palette-open = false;
                     return accept;
                 }
                 if (AppData.sub-editor-open) {
@@ -528,6 +580,12 @@ export component AppWindow inherits Window {
             }
             if (ev.modifiers.alt && ev.text == Key.RightArrow) {
                 root.nav-forward();
+                return accept;
+            }
+            // Command Palette: Ctrl+K
+            if (ev.modifiers.control && !ev.modifiers.alt && !ev.modifiers.shift && (ev.text == "k" || ev.text == "K")) {
+                root.close-all-menus();
+                AppData.cmd-palette-open = true;
                 return accept;
             }
             // Tab switching: Ctrl+1..5 and Ctrl+, (Settings)
@@ -642,14 +700,18 @@ export component AppWindow inherits Window {
                     RailIcon {
                         icon: @image-url("icons/servers.svg");
                         active: root.active-tab == 0;
+                        tooltip-text: "Servers";
+                        tooltip-shortcut: "Ctrl+1";
                         clicked => { root.active-tab = 0; }
                     }
                 }
                 rail-6 := HorizontalLayout {
                     alignment: center;
                     RailIcon {
-                        icon: @image-url("icons/logs.svg");
+                        icon: @image-url("icons/subscriptions.svg");
                         active: root.active-tab == 6;
+                        tooltip-text: "Subscriptions";
+                        tooltip-shortcut: "Ctrl+2";
                         clicked => { root.active-tab = 6; }
                     }
                 }
@@ -658,6 +720,8 @@ export component AppWindow inherits Window {
                     RailIcon {
                         icon: @image-url("icons/routing.svg");
                         active: root.active-tab == 1;
+                        tooltip-text: "Routing";
+                        tooltip-shortcut: "Ctrl+3";
                         clicked => { root.active-tab = 1; }
                     }
                 }
@@ -666,6 +730,8 @@ export component AppWindow inherits Window {
                     RailIcon {
                         icon: @image-url("icons/connections.svg");
                         active: root.active-tab == 2;
+                        tooltip-text: "Activity";
+                        tooltip-shortcut: "Ctrl+4";
                         clicked => { root.active-tab = 2; }
                     }
                 }
@@ -677,6 +743,8 @@ export component AppWindow inherits Window {
                     RailIcon {
                         icon: @image-url("icons/settings.svg");
                         active: root.active-tab == 5;
+                        tooltip-text: "Settings";
+                        tooltip-shortcut: "Ctrl+,";
                         clicked => { root.active-tab = 5; }
                     }
                 }
@@ -733,8 +801,19 @@ export component AppWindow inherits Window {
                         }
 
                         SubtleIconBtn {
+                            icon: @image-url("icons/search.svg");
+                            tooltip-text: "Command Palette";
+                            tooltip-shortcut: "Ctrl+K";
+                            clicked => {
+                                root.close-all-menus();
+                                AppData.cmd-palette-open = true;
+                            }
+                        }
+
+                        SubtleIconBtn {
                             icon: @image-url("icons/plus.svg");
                             active: root.show-import-bar;
+                            tooltip-text: "Add subscription";
                             clicked => { root.show-import-bar = !root.show-import-bar; }
                         }
 
@@ -1135,6 +1214,168 @@ export component AppWindow inherits Window {
                                 padding-bottom: 12px;
                                 spacing: 10px;
                                 alignment: start;
+
+                            // Optional Favorites card above all subscriptions
+                            if AppData.favorite-nodes.length > 0 : Rectangle {
+                                border-radius: 10px;
+                                background: Theme.bg-card;
+                                border-width: 1px;
+                                border-color: Theme.border-subtle;
+                                clip: true;
+
+                                VerticalLayout {
+                                    spacing: 0px;
+
+                                    Rectangle {
+                                        height: 36px;
+                                        background: fav-hdr-touch.has-hover ? Theme.bg-card-hover : transparent;
+
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            spacing: 7px;
+
+                                            Image {
+                                                source: @image-url("icons/chevron-right.svg");
+                                                width: 13px;
+                                                height: 13px;
+                                                y: (parent.height - self.height) / 2;
+                                                colorize: Theme.text-secondary;
+                                                transform-rotation: AppData.favorites-collapsed ? 0deg : 90deg;
+                                                animate transform-rotation { duration: 180ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                                            }
+
+                                            Image {
+                                                source: @image-url("icons/star-filled.svg");
+                                                width: 12px;
+                                                height: 12px;
+                                                y: (parent.height - self.height) / 2;
+                                                colorize: Theme.warning;
+                                            }
+
+                                            Text {
+                                                text: "Favorites";
+                                                font-size: 12.5px;
+                                                font-weight: 600;
+                                                color: Theme.text-primary;
+                                                vertical-alignment: center;
+                                                horizontal-stretch: 1;
+                                            }
+
+                                            Text {
+                                                text: "\{AppData.favorite-nodes.length}";
+                                                font-size: 10.5px;
+                                                font-family: "Consolas";
+                                                color: Theme.text-muted;
+                                                vertical-alignment: center;
+                                            }
+                                        }
+
+                                        fav-hdr-touch := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { Logic.toggle-favorites-collapsed(); }
+                                        }
+                                    }
+
+                                    TwineCollapse {
+                                        open: !AppData.favorites-collapsed;
+                                        slide-offset: 6px;
+
+                                        Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                                        VerticalLayout {
+                                            spacing: 0px;
+
+                                            for fav[fidx] in AppData.favorite-nodes : Rectangle {
+                                                height: 46px;
+                                                background: fav.selected
+                                                    ? Theme.bg-row-selected
+                                                    : (fav-row-t.has-hover ? Theme.bg-card-hover : transparent);
+
+                                                if fav.selected : Rectangle {
+                                                    x: 0px;
+                                                    y: 9px;
+                                                    width: 3px;
+                                                    height: parent.height - 18px;
+                                                    border-radius: 1.5px;
+                                                    background: AppData.is-connected ? Theme.accent : Theme.text-secondary;
+                                                }
+
+                                                HorizontalLayout {
+                                                    padding-left: 12px;
+                                                    padding-right: 10px;
+                                                    spacing: 9px;
+
+                                                    Image {
+                                                        source: fav.flag;
+                                                        width: 22px;
+                                                        height: 22px;
+                                                        y: (parent.height - self.height) / 2;
+                                                    }
+
+                                                    VerticalLayout {
+                                                        alignment: center;
+                                                        spacing: 1px;
+                                                        horizontal-stretch: 1;
+
+                                                        Text {
+                                                            text: fav.name;
+                                                            font-size: 12.5px;
+                                                            font-weight: fav.selected ? 600 : 500;
+                                                            color: Theme.text-primary;
+                                                            overflow: elide;
+                                                        }
+
+                                                        Text {
+                                                            text: fav.badge;
+                                                            font-size: 10px;
+                                                            color: Theme.text-muted;
+                                                            overflow: elide;
+                                                        }
+                                                    }
+
+                                                    if fav.ping-text != "" : Text {
+                                                        text: fav.ping-text;
+                                                        font-size: 10.5px;
+                                                        font-family: "Consolas";
+                                                        color: fav.ping-tier == 1
+                                                            ? Theme.success
+                                                            : (fav.ping-tier == 2 ? Theme.warning : Theme.danger);
+                                                        vertical-alignment: center;
+                                                    }
+                                                }
+
+                                                if fidx + 1 < AppData.favorite-nodes.length : Rectangle {
+                                                    x: 12px;
+                                                    y: parent.height - 1px;
+                                                    width: parent.width - 24px;
+                                                    height: 1px;
+                                                    background: Theme.border-subtle;
+                                                }
+
+                                                fav-row-t := TouchArea {
+                                                    mouse-cursor: pointer;
+                                                    clicked => { Logic.select-node(fav.id); }
+                                                    pointer-event(ev) => {
+                                                        if (ev.kind == PointerEventKind.down && ev.button == PointerEventButton.right) {
+                                                            root.close-all-menus();
+                                                            root.node-menu-sub-id = fav.sub-id;
+                                                            root.node-menu-node-id = fav.id;
+                                                            root.node-menu-name = fav.name;
+                                                            root.node-menu-badge = fav.badge;
+                                                            root.node-menu-server = fav.server;
+                                                            root.node-menu-favorite = true;
+                                                            root.node-menu-anchor-x = self.absolute-position.x + self.mouse-x;
+                                                            root.node-menu-anchor-y = self.absolute-position.y + self.mouse-y;
+                                                            root.node-menu-open = true;
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
 
                             // Optional Global Auto-Select button strip above all subscriptions
                             if AppData.global-auto-enabled && AppData.global-auto-rows.length > 0 : Rectangle {
@@ -1577,6 +1818,14 @@ export component AppWindow inherits Window {
                                                         : (node.ping-tier == 2 ? Theme.warning : Theme.danger);
                                                 }
 
+                                                if node.favorite : Image {
+                                                    source: @image-url("icons/star-filled.svg");
+                                                    width: 11px;
+                                                    height: 11px;
+                                                    y: (parent.height - self.height) / 2;
+                                                    colorize: Theme.warning;
+                                                }
+
                                                 Image {
                                                     source: @image-url("icons/chevron-right.svg");
                                                     width: 13px;
@@ -1606,6 +1855,7 @@ export component AppWindow inherits Window {
                                                         root.node-menu-name = node.name;
                                                         root.node-menu-badge = node.badge;
                                                         root.node-menu-server = node.server;
+                                                        root.node-menu-favorite = node.favorite;
                                                         root.node-menu-anchor-x = self.absolute-position.x + self.mouse-x;
                                                         root.node-menu-anchor-y = self.absolute-position.y + self.mouse-y;
                                                         root.node-menu-open = true;
@@ -1753,9 +2003,72 @@ export component AppWindow inherits Window {
 
                         Rectangle { horizontal-stretch: 1; }
 
-                        // Dropdown trigger width (196px) matches expanded menu panel width (196px) exactly
+                        // Compact Hero Routing Profile + Mode pill (1-click switch without leaving Servers)
+                        routing-btn := Rectangle {
+                            height: 30px;
+                            min-width: 112px;
+                            max-width: 180px;
+                            border-radius: 7px;
+                            background: rt-touch.has-hover ? Theme.bg-card-hover : Theme.bg-card;
+                            border-width: 1px;
+                            border-color: root.routing-menu-open ? Theme.accent : (rt-touch.has-hover ? Theme.border-strong : Theme.border-subtle);
+
+                            animate background { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+                            animate border-color { duration: 140ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
+
+                            HorizontalLayout {
+                                padding-left: 9px;
+                                padding-right: 8px;
+                                spacing: 6px;
+
+                                Image {
+                                    source: @image-url("icons/routing.svg");
+                                    width: 12px;
+                                    height: 12px;
+                                    y: (parent.height - self.height) / 2;
+                                    colorize: AppData.proxy-mode == 1
+                                        ? Theme.accent
+                                        : (AppData.proxy-mode == 2 ? Theme.success : Theme.text-secondary);
+                                }
+
+                                Text {
+                                    text: AppData.proxy-mode == 1
+                                        ? "Global"
+                                        : (AppData.proxy-mode == 2
+                                            ? "Direct"
+                                            : (AppData.active-routing-name != "" ? AppData.active-routing-name : "Rule"));
+                                    font-size: 11.5px;
+                                    font-weight: 500;
+                                    color: Theme.text-primary;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                }
+
+                                Image {
+                                    source: @image-url("icons/chevron-down.svg");
+                                    width: 11px;
+                                    height: 11px;
+                                    y: (parent.height - self.height) / 2;
+                                    colorize: root.routing-menu-open ? Theme.accent : Theme.text-muted;
+                                    transform-rotation: root.routing-menu-open ? 180deg : 0deg;
+                                    animate transform-rotation { duration: 180ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+                                }
+                            }
+
+                            rt-touch := TouchArea {
+                                mouse-cursor: pointer;
+                                clicked => {
+                                    root.close-all-menus();
+                                    root.routing-anchor-x = routing-btn.absolute-position.x + routing-btn.width;
+                                    root.routing-anchor-y = routing-btn.absolute-position.y + routing-btn.height;
+                                    root.routing-menu-open = true;
+                                }
+                            }
+                        }
+
+                        // Dropdown trigger width (132px) fits neatly beside the Routing pill
                         engine-btn := Rectangle {
-                            width: 196px;
+                            width: 132px;
                             height: 30px;
                             horizontal-stretch: 0;
                             border-radius: 7px;
@@ -2184,6 +2497,111 @@ export component AppWindow inherits Window {
                             }
                         }
 
+                        // Live traffic sparkline + on-demand Exit IP verification pill (shown only while connected)
+                        TwineCollapse {
+                            open: AppData.is-connected;
+                            slide-offset: 6px;
+
+                            VerticalLayout {
+                                padding-top: 8px;
+                                spacing: 8px;
+                                alignment: center;
+
+                                if AppData.traffic-bars.length > 0 : HorizontalLayout {
+                                    alignment: center;
+                                    TwineTrafficSparkline {
+                                        width: min(260px, hero-pane.width - 64px);
+                                        height: 28px;
+                                        bars: AppData.traffic-bars;
+                                    }
+                                }
+
+                                HorizontalLayout {
+                                    alignment: center;
+                                    spacing: 6px;
+
+                                    Rectangle {
+                                        height: 26px;
+                                        border-radius: 13px;
+                                        background: ip-touch.has-hover ? Theme.bg-card-hover : Theme.bg-card;
+                                        border-width: 1px;
+                                        border-color: AppData.exit-ip-error != ""
+                                            ? Theme.danger
+                                            : (ip-touch.has-hover ? Theme.border-strong : Theme.border-subtle);
+
+                                        animate background { duration: 140ms; easing: ease-out; }
+
+                                        HorizontalLayout {
+                                            padding-left: 10px;
+                                            padding-right: 10px;
+                                            spacing: 6px;
+
+                                            if AppData.exit-ip-checking : TwineSpinner {
+                                                running: true;
+                                                size: 12px;
+                                                y: (parent.height - self.height) / 2;
+                                                tint: Theme.accent;
+                                            }
+
+                                            if !AppData.exit-ip-checking && AppData.exit-ip-address != "" && AppData.exit-ip-country-code != "" : Image {
+                                                source: AppData.exit-ip-flag;
+                                                width: 14px;
+                                                height: 14px;
+                                                y: (parent.height - self.height) / 2;
+                                            }
+
+                                            Text {
+                                                text: AppData.exit-ip-checking
+                                                    ? "Checking IP..."
+                                                    : (AppData.exit-ip-address != ""
+                                                        ? (AppData.exit-ip-hidden ? "•••.•••.•••" : AppData.exit-ip-address)
+                                                            + (AppData.exit-ip-location != "" ? " · \{AppData.exit-ip-location}" : "")
+                                                            + (AppData.exit-ip-latency != "" ? " · \{AppData.exit-ip-latency}" : "")
+                                                        : (AppData.exit-ip-error != "" ? AppData.exit-ip-error : "Verify Exit IP"));
+                                                font-size: 11px;
+                                                font-family: AppData.exit-ip-address != "" && !AppData.exit-ip-checking ? "Consolas" : "Segoe UI";
+                                                font-weight: 500;
+                                                color: AppData.exit-ip-error != ""
+                                                    ? Theme.danger
+                                                    : (AppData.exit-ip-address != "" ? Theme.text-primary : Theme.text-secondary);
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                        }
+
+                                        ip-touch := TouchArea {
+                                            mouse-cursor: pointer;
+                                            enabled: !AppData.exit-ip-checking;
+                                            clicked => { Logic.check-exit-ip(); }
+                                        }
+                                    }
+
+                                    if AppData.exit-ip-address != "" : Rectangle {
+                                        width: 26px;
+                                        height: 26px;
+                                        border-radius: 13px;
+                                        background: eye-touch.has-hover ? Theme.bg-card-hover : Theme.bg-card;
+                                        border-width: 1px;
+                                        border-color: Theme.border-subtle;
+
+                                        Image {
+                                            source: AppData.exit-ip-hidden ? @image-url("icons/eye.svg") : @image-url("icons/eye-off.svg");
+                                            width: 12px;
+                                            height: 12px;
+                                            x: (parent.width - self.width) / 2;
+                                            y: (parent.height - self.height) / 2;
+                                            colorize: Theme.text-secondary;
+                                        }
+
+                                        eye-touch := TouchArea {
+                                            mouse-cursor: pointer;
+                                            clicked => { AppData.exit-ip-hidden = !AppData.exit-ip-hidden; }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
                         // Auto-Select active node transparency + Re-test trigger
                         TwineCollapse {
                             open: AppData.is-connected && AppData.active-auto-icon >= 0 && AppData.auto-now-label != "";
@@ -2320,7 +2738,7 @@ export component AppWindow inherits Window {
             y: (root.engine-anchor-y + 6px).clamp(8px, root.height - self.height - 8px)
                 - 6px * (1.0 - engine-overlay.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
             border-radius: 9px;
-            background: Theme.bg-card;
+            background: Theme.bg-popover;
             border-width: 1px;
             border-color: Theme.border-strong;
             opacity: engine-overlay.prog;
@@ -2413,7 +2831,7 @@ export component AppWindow inherits Window {
                     : (root.sub-menu-anchor-y + 4px)).clamp(8px, root.height - self.height - 8px)
                 + (sub-menu-overlay.open-upward ? 6px : -6px) * (1.0 - sub-menu-overlay.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
             border-radius: 8px;
-            background: Theme.bg-card;
+            background: Theme.bg-popover;
             border-width: 1px;
             border-color: Theme.border-strong;
             opacity: sub-menu-overlay.prog;
@@ -2556,7 +2974,7 @@ export component AppWindow inherits Window {
                     : (EntryTypeOverlay.anchor-y + EntryTypeOverlay.anchor-height + 6px)).clamp(8px, root.height - self.height - 8px)
                 + (entry-type-overlay.open-upward ? 6px : -6px) * (1.0 - entry-type-overlay.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
             border-radius: 8px;
-            background: Theme.bg-card;
+            background: Theme.bg-popover;
             border-width: 1px;
             border-color: Theme.border-strong;
             opacity: entry-type-overlay.prog;
@@ -2622,7 +3040,7 @@ export component AppWindow inherits Window {
                     : (root.node-menu-anchor-y + 4px)).clamp(8px, root.height - self.height - 8px)
                 + (node-menu-overlay.open-upward ? 6px : -6px) * (1.0 - node-menu-overlay.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
             border-radius: 8px;
-            background: Theme.bg-card;
+            background: Theme.bg-popover;
             border-width: 1px;
             border-color: Theme.border-strong;
             opacity: node-menu-overlay.prog;
@@ -2663,6 +3081,16 @@ export component AppWindow inherits Window {
                     clicked => {
                         root.node-menu-open = false;
                         Logic.probe-node-by-id(root.node-menu-node-id);
+                    }
+                }
+
+                TwineMenuRow {
+                    icon: root.node-menu-favorite ? @image-url("icons/star-filled.svg") : @image-url("icons/star.svg");
+                    label: root.node-menu-favorite ? "Remove from Favorites" : "Add to Favorites";
+                    accent-tint: root.node-menu-favorite;
+                    clicked => {
+                        root.node-menu-open = false;
+                        Logic.toggle-favorite-node(root.node-menu-sub-id, root.node-menu-node-id);
                     }
                 }
 
@@ -2940,7 +3368,7 @@ export component AppWindow inherits Window {
                     : (SelectOverlay.anchor-y + SelectOverlay.anchor-height + 4px)).clamp(8px, root.height - self.height - 8px)
                 + (select-overlay.open-upward ? 6px : -6px) * (1.0 - select-overlay.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
             border-radius: 8px;
-            background: Theme.bg-card;
+            background: Theme.bg-popover;
             border-width: 1px;
             border-color: Theme.border-strong;
             opacity: select-overlay.prog;
@@ -3001,6 +3429,160 @@ export component AppWindow inherits Window {
                 }
             }
         }
+    }
+
+    // Anchored dropdown menu for Hero Routing Profile + Mode switcher
+    routing-menu-overlay := Rectangle {
+        private property <float> prog: 0.0;
+        states [
+            shown when root.routing-menu-open : {
+                prog: 1.0;
+                in { animate prog { duration: 170ms; easing: cubic-bezier(0.16, 1, 0.3, 1); } }
+                out { animate prog { duration: 115ms; easing: cubic-bezier(0.4, 0, 1, 1); } }
+            }
+        ]
+        x: 0px;
+        y: 0px;
+        width: root.width;
+        height: root.height;
+        visible: self.prog > 0.01;
+        background: transparent;
+
+        TouchArea {
+            enabled: root.routing-menu-open;
+            clicked => { root.routing-menu-open = false; }
+        }
+
+        routing-panel := Rectangle {
+            width: 216px;
+            height: routing-layout.preferred-height;
+            x: (root.routing-anchor-x - self.width).clamp(8px, root.width - self.width - 8px);
+            y: (root.routing-anchor-y + 6px).clamp(8px, root.height - self.height - 8px)
+                - 6px * (1.0 - routing-menu-overlay.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
+            border-radius: 9px;
+            background: Theme.bg-popover;
+            border-width: 1px;
+            border-color: Theme.border-strong;
+            opacity: routing-menu-overlay.prog;
+            transform-scale: Theme.reduce-motion ? 1.0 : (0.96 + 0.04 * routing-menu-overlay.prog);
+            transform-origin: { x: self.width - 24px, y: 0px };
+            drop-shadow-blur: 20px;
+            drop-shadow-offset-y: 8px;
+            drop-shadow-color: Theme.dark-mode ? rgba(0, 0, 0, 0.55) : rgba(0, 0, 0, 0.14);
+
+            TouchArea { enabled: root.routing-menu-open; }
+
+            routing-layout := VerticalLayout {
+                padding: 5px;
+                spacing: 4px;
+
+                TwineSegTrack {
+                    height: 28px;
+                    count: 3;
+                    sliding-thumb: true;
+                    active-index: AppData.proxy-mode;
+
+                    SegThumb {
+                        label: "Rule";
+                        active: AppData.proxy-mode == 0;
+                        show-active-bg: false;
+                        clicked => {
+                            if (AppData.proxy-mode != 0) {
+                                AppData.proxy-mode = 0;
+                                Logic.set-proxy-mode(0);
+                            }
+                        }
+                    }
+                    SegThumb {
+                        label: "Global";
+                        active: AppData.proxy-mode == 1;
+                        show-active-bg: false;
+                        clicked => {
+                            if (AppData.proxy-mode != 1) {
+                                AppData.proxy-mode = 1;
+                                Logic.set-proxy-mode(1);
+                            }
+                        }
+                    }
+                    SegThumb {
+                        label: "Direct";
+                        active: AppData.proxy-mode == 2;
+                        show-active-bg: false;
+                        clicked => {
+                            if (AppData.proxy-mode != 2) {
+                                AppData.proxy-mode = 2;
+                                Logic.set-proxy-mode(2);
+                            }
+                        }
+                    }
+                }
+
+                Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                for prof in AppData.routing-profile-list : Rectangle {
+                    height: 32px;
+                    border-radius: 6px;
+                    background: prof.is-active
+                        ? Theme.accent-soft
+                        : (rp-t.has-hover ? Theme.bg-card-hover : transparent);
+
+                    HorizontalLayout {
+                        padding-left: 9px;
+                        padding-right: 9px;
+                        spacing: 7px;
+
+                        Text {
+                            text: prof.name;
+                            font-size: 12px;
+                            font-weight: prof.is-active ? 600 : 400;
+                            color: Theme.text-primary;
+                            vertical-alignment: center;
+                            overflow: elide;
+                            horizontal-stretch: 1;
+                        }
+
+                        if prof.is-active : Image {
+                            source: @image-url("icons/check.svg");
+                            width: 12px;
+                            height: 12px;
+                            y: (parent.height - self.height) / 2;
+                            colorize: Theme.accent;
+                        }
+                    }
+
+                    rp-t := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.routing-menu-open = false;
+                            Logic.activate-routing-profile(prof.id);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // Command Palette (Ctrl+K)
+    CommandPaletteDialog {
+        open: AppData.cmd-palette-open;
+        items: AppData.cmd-palette-items;
+        query-changed(q) => { Logic.refresh-command-palette(q); }
+        execute(id) => {
+            AppData.cmd-palette-open = false;
+            Logic.run-command-palette(id);
+        }
+        close => { AppData.cmd-palette-open = false; }
+    }
+
+    // Global Hover Tooltip & Floating Toast overlays (top z-order)
+    TwineTooltipPopup {
+        host-width: root.width;
+        host-height: root.height;
+    }
+
+    TwineToastHost {
+        host-width: root.width;
+        host-height: root.height;
     }
     }
 }

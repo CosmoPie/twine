@@ -295,13 +295,26 @@ export component SettingsView inherits Rectangle {
             TwineSection {
                 TwineSelectRow {
                     label: "Appearance";
-                    description: "Neutral dark and light surfaces.";
-                    options: ["Dark", "Light"];
-                    current-index: Theme.dark-mode ? 0 : 1;
+                    description: "Neutral dark, pure black OLED, or light surfaces.";
+                    options: ["Dark", "OLED Dark", "Light"];
+                    current-index: Theme.theme-mode;
                     control-width: 176px;
                     selected(i) => {
-                        Theme.dark-mode = (i == 0);
-                        Logic.theme-changed(Theme.dark-mode);
+                        Theme.theme-mode = i;
+                        Theme.dark-mode = (i != 2);
+                        Logic.theme-mode-changed(i);
+                    }
+                }
+
+                TwineSelectRow {
+                    label: "Window material";
+                    description: "Optional Windows 11 translucent backdrop.";
+                    options: ["Solid", "Mica", "Mica Alt"];
+                    current-index: Theme.window-material;
+                    control-width: 176px;
+                    selected(i) => {
+                        Theme.window-material = i;
+                        Logic.window-material-changed(i);
                     }
                 }
 

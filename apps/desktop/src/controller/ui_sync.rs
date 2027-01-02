@@ -44,13 +44,6 @@ impl Controller {
         });
     }
 
-    pub(super) fn handle_theme_changed(&mut self, dark: bool) {
-        self.dark_mode = dark;
-        self.settings.theme_dark = Some(dark);
-        let _ = self.store.save_settings(&self.settings);
-        self.refresh_accent_visuals();
-    }
-
     pub(super) fn handle_accent_changed(&mut self, idx: i32) {
         let accent = AccentColor::from_index(idx);
         if self.settings.accent_color == accent {
@@ -86,6 +79,9 @@ impl Controller {
         } else {
             Duration::from_millis(3200)
         };
+        if !msg.trim().is_empty() {
+            self.show_toast(if is_error { 3 } else { 0 }, msg.clone());
+        }
 
         let ui_set = self.ui.clone();
         let _ = ui_set.upgrade_in_event_loop(move |win| {
@@ -424,6 +420,8 @@ impl Controller {
         let sub_summary = self.build_subscription_summary();
         let all_nodes = self.all_nodes();
         let node_items = self.build_node_items(&all_nodes, active_id);
+        let favorite_items = self.build_favorite_node_rows(active_id);
+        let favorites_collapsed = self.favorites_collapsed;
         let sub_groups = self.build_sub_groups(active_id);
 
         self.sync_tray_ui(
@@ -452,9 +450,14 @@ impl Controller {
         let _ = self.ui.upgrade_in_event_loop(move |win| {
             let scale = win.window().scale_factor().max(1.0);
             let slint_nodes = build_slint_node_items(node_items);
+            let slint_favorites = build_slint_node_items(favorite_items);
             let slint_groups = build_slint_sub_groups(sub_groups);
             let slint_global_rows = build_slint_auto_rows(global_auto_rows_data);
             let data = win.global::<AppData>();
+            data.set_favorites_collapsed(favorites_collapsed);
+            sync_nodes_model_in_place(&data.get_favorite_nodes(), slint_favorites, |m| {
+                data.set_favorite_nodes(m);
+            });
             data.set_dial_ticks(render_dial_ticks(dial_state, dark, accent_rgb, scale));
             data.set_is_connected(is_connected);
             data.set_connection_state(state_label.into());
@@ -489,6 +492,13 @@ impl Controller {
                 data.set_total_up("0 B".into());
                 data.set_total_down("0 B".into());
                 data.set_session_timer("00:00:00".into());
+                data.set_traffic_bars(ModelRc::new(VecModel::from(Vec::new())));
+                data.set_exit_ip_checking(false);
+                data.set_exit_ip_address("".into());
+                data.set_exit_ip_country_code("".into());
+                data.set_exit_ip_location("".into());
+                data.set_exit_ip_latency("".into());
+                data.set_exit_ip_error("".into());
             }
         });
     }
@@ -696,14 +706,23 @@ impl Controller {
                     .copied()
                     .map_or_else(String::new, format_speed_result);
                 let (clean_name, country_code) = split_flag_code(&n.name);
+                let (sub_id_str, is_fav) = self
+                    .subscriptions
+                    .iter()
+                    .find(|s| s.nodes.iter().any(|sn| sn.id == n.id))
+                    .map_or((String::new(), false), |s| {
+                        (s.id.to_string(), s.is_node_favorite(n))
+                    });
                 NodeRowData {
                     id: n.id.to_string(),
+                    sub_id: sub_id_str,
                     name: clean_name,
                     country_code: country_code.unwrap_or_default(),
                     server: format!("{}:{}", n.server, n.port),
                     badge: format_happ_badge(n),
                     is_tandem: n.requires_xray(),
                     selected: active_id == Some(n.id),
+                    favorite: is_fav,
                     ping_text,
                     ping_tier,
                     speed_text,
@@ -872,6 +891,9 @@ impl Controller {
                 .collect();
             tray.set_status_text(tray_status.into());
             tray.set_mode_badge(mode_badge.into());
+            if !is_connected {
+                tray.set_speed_line("".into());
+            }
             tray.set_status_kind(status_kind);
             tray.set_is_connected(is_connected);
             tray.set_is_busy(false);

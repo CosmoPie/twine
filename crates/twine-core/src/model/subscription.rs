@@ -118,6 +118,9 @@ pub struct Subscription {
     /// Stable node keys hidden (archived) by the user from the main Servers list.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub archived_nodes: Vec<String>,
+    /// Stable node keys starred (pinned to Favorites) by the user.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub favorite_nodes: Vec<String>,
     // Legacy read-only fields migrated once on load (never written back).
     #[serde(default, skip_serializing)]
     auto_std_enabled: Option<bool>,
@@ -168,6 +171,7 @@ impl Subscription {
             ping_excluded: Vec::new(),
             speed_excluded: Vec::new(),
             archived_nodes: Vec::new(),
+            favorite_nodes: Vec::new(),
             auto_std_enabled: None,
             auto_lte_enabled: None,
             auto_std_excluded: Vec::new(),
@@ -228,6 +232,12 @@ impl Subscription {
         self.archived_nodes.contains(&node_exclusion_key(node))
     }
 
+    /// Returns `true` if the given node is starred in Favorites.
+    #[must_use]
+    pub fn is_node_favorite(&self, node: &Node) -> bool {
+        self.favorite_nodes.contains(&node_exclusion_key(node))
+    }
+
     /// Copies all user-configured preferences and server exclusion/group lists from `existing`
     /// onto a freshly fetched copy of the same subscription.
     pub fn preserve_preferences_from(&mut self, existing: &Self) {
@@ -253,6 +263,7 @@ impl Subscription {
         self.ping_excluded.clone_from(&existing.ping_excluded);
         self.speed_excluded.clone_from(&existing.speed_excluded);
         self.archived_nodes.clone_from(&existing.archived_nodes);
+        self.favorite_nodes.clone_from(&existing.favorite_nodes);
     }
 }
 
@@ -377,6 +388,7 @@ mod tests {
             ping_excluded: vec![key.clone()],
             speed_excluded: vec![key.clone()],
             archived_nodes: vec![key.clone()],
+            favorite_nodes: Vec::new(),
             auto_std_enabled: None,
             auto_lte_enabled: None,
             auto_std_excluded: Vec::new(),
@@ -411,6 +423,7 @@ mod tests {
             ping_excluded: Vec::new(),
             speed_excluded: Vec::new(),
             archived_nodes: Vec::new(),
+            favorite_nodes: Vec::new(),
             auto_std_enabled: None,
             auto_lte_enabled: None,
             auto_std_excluded: Vec::new(),

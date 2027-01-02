@@ -1,5 +1,6 @@
 export struct NodeItem {
     id: string,
+    sub-id: string,
     name: string,
     country-code: string,
     flag: image,
@@ -7,6 +8,7 @@ export struct NodeItem {
     badge: string,
     is-tandem: bool,
     selected: bool,
+    favorite: bool,
     ping-text: string,
     ping-tier: int,       // 0 = none, 1 = fast (<120ms), 2 = medium (<300ms), 3 = slow/timeout
     speed-text: string,
@@ -147,6 +149,44 @@ export struct TrafficBar {
     up-ratio: float,      // 0.0 .. 1.0
 }
 
+export struct AppTrafficItem {
+    process: string,
+    icon: image,
+    has-icon: bool,
+    socket-count: int,
+    proxy-count: int,
+    direct-count: int,
+    traffic-text: string,
+    share-ratio: float,   // 0.0 .. 1.0
+}
+
+export struct PaletteItem {
+    id: string,
+    kind: string,         // "server" | "auto" | "profile" | "action"
+    label: string,
+    subtitle: string,
+    badge: string,
+    active: bool,
+}
+
+export global TooltipOverlay {
+    in-out property <bool> open: false;
+    in-out property <string> text: "";
+    in-out property <string> shortcut: "";
+    in-out property <length> anchor-x: 0px;
+    in-out property <length> anchor-y: 0px;
+    in-out property <length> anchor-w: 0px;
+    in-out property <length> anchor-h: 0px;
+    in-out property <int> placement: 0; // 0 = right, 1 = bottom, 2 = top
+}
+
+export global ToastOverlay {
+    in-out property <bool> open: false;
+    in-out property <string> message: "";
+    in-out property <int> kind: 0; // 0 = info/accent, 1 = success, 2 = warning, 3 = danger
+    in-out property <int> seq: 0;
+}
+
 export struct SubEditItem {
     id: string,
     title: string,
@@ -281,6 +321,33 @@ export global AppData {
     in property <string> down-speed: "0 B/s";
     in property <string> total-up: "0 B";
     in property <string> total-down: "0 B";
+    in property <[TrafficBar]> traffic-bars;
+
+    // On-demand Exit IP verification (only runs on explicit click)
+    in property <bool> exit-ip-checking: false;
+    in property <string> exit-ip-address: "";
+    in property <string> exit-ip-country-code: "";
+    in property <image> exit-ip-flag;
+    in property <string> exit-ip-location: "";
+    in property <string> exit-ip-latency: "";
+    in property <string> exit-ip-error: "";
+    in-out property <bool> exit-ip-hidden: false;
+
+    // Favorites
+    in property <[NodeItem]> favorite-nodes;
+    in property <bool> favorites-collapsed: false;
+
+    // Route Tester (offline rule simulator)
+    in property <string> route-test-result: "";
+    in property <string> route-test-action: "";      // "" | "PROXY" | "DIRECT" | "BLOCK"
+    in property <string> route-test-rule-id: "";
+
+    // Activity By-App breakdown
+    in property <[AppTrafficItem]> app-traffic-items;
+
+    // Command Palette (Ctrl+K)
+    in-out property <bool> cmd-palette-open: false;
+    in property <[PaletteItem]> cmd-palette-items;
 
     // Subscription Card
     in property <string> sub-title: "";
@@ -457,9 +524,18 @@ export global Logic {
     callback save-diagnostics();
     callback dismiss-error();
     callback theme-changed(bool);
+    callback theme-mode-changed(int);
+    callback window-material-changed(int);
     callback accent-changed(int);
     callback set-high-refresh-rate(bool);
     callback hero-size-changed(float, float);
+    callback check-exit-ip();
+    callback toggle-favorite-node(string, string);
+    callback toggle-favorites-collapsed();
+    callback test-route(string);
+    callback quick-add-conn-rule(string, string, int); // (kind: "suffix"|"process", value, action: 0=Proxy, 1=Direct, 2=Block)
+    callback refresh-command-palette(string);
+    callback run-command-palette(string);
 
     // Active Connections
     callback set-connections-filter(string);

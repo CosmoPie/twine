@@ -161,6 +161,7 @@ component TrayServerRow inherits Rectangle {
 export component TrayApp inherits Window {
     in property <string> status-text: "Disconnected";
     in property <string> mode-badge: "";
+    in property <string> speed-line: "";
     in property <int> status-kind: 0; // 0 = Disconnected, 1 = Working, 2 = Proxy, 3 = TUN, 4 = Mixed
     in property <bool> is-connected: false;
     in property <bool> is-busy: false;
@@ -330,7 +331,9 @@ export component TrayApp inherits Window {
                         }
 
                         Text {
-                            text: root.status-text;
+                            text: root.is-connected && root.speed-line != ""
+                                ? "\{root.status-text} · \{root.speed-line}"
+                                : root.status-text;
                             font-size: 11px;
                             color: root.is-connected ? Theme.text-secondary : Theme.text-muted;
                             overflow: elide;

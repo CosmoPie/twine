@@ -1,21 +1,46 @@
 export global Theme {
+    // 0 = Dark (default charcoal), 1 = OLED Dark (pure black), 2 = Light
+    in-out property <int> theme-mode: 0;
+    // 0 = Solid (default), 1 = Mica, 2 = Mica Alt
+    in-out property <int> window-material: 0;
+    // Derived convenience flags (kept compatible with existing bindings)
     in-out property <bool> dark-mode: true;
+    out property <bool> oled-mode: theme-mode == 1;
+    out property <bool> mica-enabled: window-material != 0;
     // 0 = Crimson (default), 1 = Ruby, 2 = Emerald, 3 = Cobalt, 4 = Violet, 5 = Amber
     in-out property <int> accent-idx: 0;
     // Mirrors Windows SPI_GETCLIENTAREAANIMATION (inverted) for accessible reduced motion
     in-out property <bool> reduce-motion: false;
 
-    // Strictly achromatic neutral grays (R == G == B: neither warm nor cold, non-OLED)
-    out property <color> bg-canvas: dark-mode ? #171717 : #f3f3f3;
-    out property <color> bg-sidebar: dark-mode ? #1f1f1f : #fafafa;
-    out property <color> bg-card: dark-mode ? #262626 : #ffffff;
-    out property <color> bg-card-hover: dark-mode ? #313131 : #f2f2f2;
-    out property <color> bg-row-selected: dark-mode ? #343434 : #eaeaea;
-    out property <color> bg-input: dark-mode ? #1b1b1b : #f5f5f5;
+    // Surface tokens: Dark (#171717), OLED Dark (#000000), Light (#f3f3f3) + optional Mica translucency
+    out property <color> bg-canvas: mica-enabled
+        ? transparent
+        : (dark-mode ? (oled-mode ? #000000 : #171717) : #f3f3f3);
+    out property <color> bg-sidebar: mica-enabled
+        ? (dark-mode ? (oled-mode ? rgba(0, 0, 0, 0.52) : rgba(24, 24, 24, 0.48)) : rgba(250, 250, 250, 0.54))
+        : (dark-mode ? (oled-mode ? #070707 : #1f1f1f) : #fafafa);
+    out property <color> bg-card: mica-enabled
+        ? (dark-mode ? (oled-mode ? rgba(14, 14, 14, 0.72) : rgba(38, 38, 38, 0.66)) : rgba(255, 255, 255, 0.72))
+        : (dark-mode ? (oled-mode ? #0f0f0f : #262626) : #ffffff);
+    out property <color> bg-card-hover: mica-enabled
+        ? (dark-mode ? (oled-mode ? rgba(28, 28, 28, 0.80) : rgba(52, 52, 52, 0.76)) : rgba(242, 242, 242, 0.82))
+        : (dark-mode ? (oled-mode ? #1a1a1a : #313131) : #f2f2f2);
+    out property <color> bg-row-selected: mica-enabled
+        ? (dark-mode ? (oled-mode ? rgba(36, 36, 36, 0.84) : rgba(58, 58, 58, 0.80)) : rgba(232, 232, 232, 0.86))
+        : (dark-mode ? (oled-mode ? #202020 : #343434) : #eaeaea);
+    out property <color> bg-input: mica-enabled
+        ? (dark-mode ? (oled-mode ? rgba(10, 10, 10, 0.74) : rgba(24, 24, 24, 0.68)) : rgba(245, 245, 245, 0.74))
+        : (dark-mode ? (oled-mode ? #0a0a0a : #1b1b1b) : #f5f5f5);
+    // Always opaque surface for floating menus, modals, tooltips, and toasts
+    out property <color> bg-popover: dark-mode ? (oled-mode ? #121212 : #262626) : #ffffff;
 
-    // Crisp neutral hairlines
-    out property <color> border-subtle: dark-mode ? rgba(255, 255, 255, 0.09) : rgba(0, 0, 0, 0.08);
-    out property <color> border-strong: dark-mode ? rgba(255, 255, 255, 0.18) : rgba(0, 0, 0, 0.16);
+    // Crisp neutral hairlines (slightly firmer on OLED so card edges read cleanly on pure black)
+    out property <color> border-subtle: dark-mode
+        ? (oled-mode ? rgba(255, 255, 255, 0.11) : rgba(255, 255, 255, 0.09))
+        : rgba(0, 0, 0, 0.08);
+    out property <color> border-strong: dark-mode
+        ? (oled-mode ? rgba(255, 255, 255, 0.22) : rgba(255, 255, 255, 0.18))
+        : rgba(0, 0, 0, 0.16);
 
     // High-legibility neutral text ladder
     out property <color> text-primary: dark-mode ? #f2f2f2 : #171717;
@@ -23,7 +48,7 @@ export global Theme {
     out property <color> text-muted: dark-mode ? #9a9a9a : #5f5f5f;
 
     // Calm neutral active controls
-    out property <color> ctrl-active-bg: dark-mode ? #3d3d3d : #e3e3e3;
+    out property <color> ctrl-active-bg: dark-mode ? (oled-mode ? #292929 : #3d3d3d) : #e3e3e3;
     out property <color> ctrl-active-fg: dark-mode ? #f7f7f7 : #141414;
 
     // User-selectable accent color (default 0: rich raspberry-crimson red)

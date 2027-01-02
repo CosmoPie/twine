@@ -5,6 +5,7 @@
 mod auto_select;
 mod connect;
 mod extras;
+mod features;
 mod probe;
 mod routing;
 mod subscriptions;
@@ -246,8 +247,24 @@ pub enum UiCommand {
     RefreshRawPreview,
     ValidateRawPreview,
     CopyRawJson(i32),
-    ThemeChanged(bool),
+    ThemeModeChanged(i32),
+    WindowMaterialChanged(i32),
     AccentChanged(i32),
+    CheckExitIp,
+    ExitIpDone(Result<twine_core::probe::ExitIpInfo, String>),
+    ToggleFavoriteNode {
+        sub_id: String,
+        node_id: String,
+    },
+    ToggleFavoritesCollapsed,
+    TestRoute(String),
+    QuickAddConnRule {
+        kind: String,
+        value: String,
+        action: i32,
+    },
+    RefreshCommandPalette(String),
+    RunCommandPalette(String),
     SetHighRefreshRate(bool),
     WindowVisibility(bool),
     SaveMixedPort(String),
@@ -463,7 +480,10 @@ pub struct Controller {
     cmd_tx: mpsc::UnboundedSender<UiCommand>,
     window_visible: Arc<AtomicBool>,
     notice_gens: Arc<[AtomicU64; 5]>,
+    toast_gen: Arc<AtomicU64>,
     dark_mode: bool,
+    theme_mode: twine_core::model::ThemeMode,
+    favorites_collapsed: bool,
     store: JsonFileStore,
     assets: LocalRuleAssetManager,
     sysproxy: WinSystemProxy,
@@ -581,9 +601,8 @@ impl Controller {
             }
         }
 
-        let dark_mode = settings
-            .theme_dark
-            .unwrap_or_else(twine_win::is_windows_dark_theme);
+        let theme_mode = settings.resolved_theme_mode(twine_win::is_windows_dark_theme());
+        let dark_mode = theme_mode.is_dark();
         let mut controller = Self {
             ui,
             tray,
@@ -597,7 +616,10 @@ impl Controller {
                 AtomicU64::new(0),
                 AtomicU64::new(0),
             ]),
+            toast_gen: Arc::new(AtomicU64::new(0)),
             dark_mode,
+            theme_mode,
+            favorites_collapsed: false,
             store,
             assets,
             sysproxy,
@@ -836,8 +858,25 @@ impl Controller {
             UiCommand::RefreshRawPreview => self.refresh_raw_preview_force(),
             UiCommand::ValidateRawPreview => self.handle_validate_raw_preview().await,
             UiCommand::CopyRawJson(which) => self.handle_copy_raw_json(which),
-            UiCommand::ThemeChanged(dark) => self.handle_theme_changed(dark),
+            UiCommand::ThemeModeChanged(idx) => self.handle_theme_mode_changed(idx),
+            UiCommand::WindowMaterialChanged(idx) => self.handle_window_material_changed(idx),
             UiCommand::AccentChanged(idx) => self.handle_accent_changed(idx),
+            UiCommand::CheckExitIp => self.handle_check_exit_ip(),
+            UiCommand::ExitIpDone(res) => self.handle_exit_ip_done(res),
+            UiCommand::ToggleFavoriteNode { sub_id, node_id } => {
+                self.handle_toggle_favorite_node(&sub_id, &node_id);
+            }
+            UiCommand::ToggleFavoritesCollapsed => self.handle_toggle_favorites_collapsed(),
+            UiCommand::TestRoute(q) => self.handle_test_route(&q),
+            UiCommand::QuickAddConnRule {
+                kind,
+                value,
+                action,
+            } => {
+                self.handle_quick_add_conn_rule(&kind, &value, action).await;
+            }
+            UiCommand::RefreshCommandPalette(q) => self.handle_refresh_command_palette(&q),
+            UiCommand::RunCommandPalette(id) => self.handle_run_command_palette(&id).await,
             UiCommand::SetHighRefreshRate(enabled) => self.handle_set_high_refresh_rate(enabled),
             UiCommand::WindowVisibility(visible) => self.handle_window_visibility(visible),
             UiCommand::SaveMixedPort(port) => self.handle_save_mixed_port(&port).await,
@@ -1029,8 +1068,8 @@ fn push_connections_to_ui(
         .map(|f| f.trim().to_ascii_lowercase())
         .unwrap_or_default();
 
-    let items: Vec<ConnectionItem> = if let Ok(guard) = conns.lock() {
-        guard
+    let (items, app_rows) = if let Ok(guard) = conns.lock() {
+        let conn_items = guard
             .iter()
             .filter(|c| {
                 needle.is_empty()
@@ -1057,14 +1096,20 @@ fn push_connections_to_ui(
                     format_bytes(c.upload_bytes)
                 )),
             })
-            .collect()
+            .collect();
+        let app_data = features::build_app_traffic_data(&guard, &needle);
+        (conn_items, app_data)
     } else {
-        Vec::new()
+        (Vec::new(), Vec::new())
     };
 
     let _ = ui.upgrade_in_event_loop(move |win| {
-        win.global::<AppData>()
-            .set_connections(ModelRc::new(VecModel::from(items)));
+        let data = win.global::<AppData>();
+        data.set_connections(ModelRc::new(VecModel::from(items)));
+        let empty_icons = vec![None; app_rows.len()];
+        data.set_app_traffic_items(ModelRc::new(VecModel::from(
+            features::materialize_app_traffic_items(app_rows, empty_icons),
+        )));
     });
 }
 
@@ -1817,12 +1862,14 @@ fn sync_nodes_model_in_place(
 
 fn node_item_eq(a: &NodeItem, b: &NodeItem) -> bool {
     a.id == b.id
+        && a.sub_id == b.sub_id
         && a.name == b.name
         && a.country_code == b.country_code
         && a.server == b.server
         && a.badge == b.badge
         && a.is_tandem == b.is_tandem
         && a.selected == b.selected
+        && a.favorite == b.favorite
         && a.ping_text == b.ping_text
         && a.ping_tier == b.ping_tier
         && a.has_speed == b.has_speed
@@ -1942,6 +1989,7 @@ fn build_slint_node_items(node_items: Vec<NodeRowData>) -> Vec<NodeItem> {
         .into_iter()
         .map(|n| NodeItem {
             id: SharedString::from(n.id),
+            sub_id: SharedString::from(n.sub_id),
             name: SharedString::from(n.name),
             flag: render_country_flag(&n.country_code),
             country_code: SharedString::from(n.country_code),
@@ -1949,6 +1997,7 @@ fn build_slint_node_items(node_items: Vec<NodeRowData>) -> Vec<NodeItem> {
             badge: SharedString::from(n.badge),
             is_tandem: n.is_tandem,
             selected: n.selected,
+            favorite: n.favorite,
             ping_text: SharedString::from(n.ping_text),
             ping_tier: n.ping_tier,
             has_speed: !n.speed_text.is_empty(),
@@ -1959,12 +2008,14 @@ fn build_slint_node_items(node_items: Vec<NodeRowData>) -> Vec<NodeItem> {
 
 struct NodeRowData {
     id: String,
+    sub_id: String,
     name: String,
     country_code: String,
     server: String,
     badge: String,
     is_tandem: bool,
     selected: bool,
+    favorite: bool,
     ping_text: String,
     ping_tier: i32,
     speed_text: String,

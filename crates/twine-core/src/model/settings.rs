@@ -168,6 +168,88 @@ pub enum ProxyPingMode {
     Double,
 }
 
+/// Visual theme surface mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ThemeMode {
+    /// Neutral charcoal dark surfaces (`#171717`).
+    #[default]
+    Dark,
+    /// Pure black OLED dark surfaces (`#000000`).
+    Oled,
+    /// Clean neutral light surfaces (`#F3F3F3`).
+    Light,
+}
+
+impl ThemeMode {
+    /// Converts a UI selector index (`0 = Dark`, `1 = OLED Dark`, `2 = Light`) into [`ThemeMode`].
+    #[must_use]
+    pub const fn from_index(idx: i32) -> Self {
+        match idx {
+            1 => Self::Oled,
+            2 => Self::Light,
+            _ => Self::Dark,
+        }
+    }
+
+    /// Returns the UI selector index (`0 = Dark`, `1 = OLED Dark`, `2 = Light`).
+    #[must_use]
+    pub const fn to_index(self) -> i32 {
+        match self {
+            Self::Dark => 0,
+            Self::Oled => 1,
+            Self::Light => 2,
+        }
+    }
+
+    /// Returns `true` for dark-spectrum themes (`Dark` and `Oled`).
+    #[must_use]
+    pub const fn is_dark(self) -> bool {
+        !matches!(self, Self::Light)
+    }
+
+    /// Returns `true` for `Oled`.
+    #[must_use]
+    pub const fn is_oled(self) -> bool {
+        matches!(self, Self::Oled)
+    }
+}
+
+/// Optional Windows 11 DWM window material.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum WindowMaterial {
+    /// Standard opaque surfaces (default).
+    #[default]
+    Solid,
+    /// Windows 11 Mica translucent backdrop.
+    Mica,
+    /// Windows 11 Mica Alt (tabbed) translucent backdrop.
+    MicaAlt,
+}
+
+impl WindowMaterial {
+    /// Converts a UI selector index (`0 = Solid`, `1 = Mica`, `2 = Mica Alt`) into [`WindowMaterial`].
+    #[must_use]
+    pub const fn from_index(idx: i32) -> Self {
+        match idx {
+            1 => Self::Mica,
+            2 => Self::MicaAlt,
+            _ => Self::Solid,
+        }
+    }
+
+    /// Returns the UI selector index (`0 = Solid`, `1 = Mica`, `2 = Mica Alt`).
+    #[must_use]
+    pub const fn to_index(self) -> i32 {
+        match self {
+            Self::Solid => 0,
+            Self::Mica => 1,
+            Self::MicaAlt => 2,
+        }
+    }
+}
+
 /// Curated accent palette persisted across themes (defaults to crimson/raspberry red).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -456,6 +538,12 @@ pub struct AppSettings {
     /// Optional explicit dark/light theme override (`None` follows Windows system theme).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub theme_dark: Option<bool>,
+    /// Optional explicit 3-way theme mode (`Dark` / `Oled` / `Light`). Falls back to `theme_dark` if unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub theme_mode: Option<ThemeMode>,
+    /// Optional Windows 11 DWM backdrop material (`Solid` by default, `Mica`, `MicaAlt`).
+    #[serde(default)]
+    pub window_material: WindowMaterial,
     /// Enable high-FPS animation pacing (1 ms OS timer resolution while window is visible).
     #[serde(default = "default_true")]
     pub high_refresh_rate: bool,
@@ -531,6 +619,8 @@ impl Default for AppSettings {
             speed_test_with_ping: true,
             accent_color: AccentColor::default(),
             theme_dark: None,
+            theme_mode: None,
+            window_material: WindowMaterial::Solid,
             high_refresh_rate: true,
             global_auto_select: GlobalAutoSelectConfig::default(),
             autostart_enabled: false,
@@ -539,6 +629,21 @@ impl Default for AppSettings {
             deep_links_enabled: false,
             kill_switch_enabled: false,
             global_hotkey_enabled: false,
+        }
+    }
+}
+
+impl AppSettings {
+    /// Resolves the effective [`ThemeMode`], honoring `theme_mode`, legacy `theme_dark`, and OS default.
+    #[must_use]
+    pub const fn resolved_theme_mode(&self, system_dark: bool) -> ThemeMode {
+        if let Some(mode) = self.theme_mode {
+            return mode;
+        }
+        match self.theme_dark {
+            Some(true) => ThemeMode::Dark,
+            None if system_dark => ThemeMode::Dark,
+            Some(false) | None => ThemeMode::Light,
         }
     }
 }
@@ -618,5 +723,27 @@ mod tests {
         for idx in 0..=5 {
             assert_eq!(AccentColor::from_index(idx).to_index(), idx);
         }
+    }
+
+    #[test]
+    fn theme_mode_and_material_roundtrip_and_legacy_fallback() {
+        for idx in 0..=2 {
+            assert_eq!(ThemeMode::from_index(idx).to_index(), idx);
+            assert_eq!(WindowMaterial::from_index(idx).to_index(), idx);
+        }
+        assert!(ThemeMode::Dark.is_dark());
+        assert!(ThemeMode::Oled.is_dark());
+        assert!(ThemeMode::Oled.is_oled());
+        assert!(!ThemeMode::Light.is_dark());
+
+        let legacy: AppSettings = serde_json::from_str(r#"{"theme_dark": false}"#).unwrap();
+        assert_eq!(legacy.resolved_theme_mode(true), ThemeMode::Light);
+        assert_eq!(legacy.window_material, WindowMaterial::Solid);
+
+        let oled: AppSettings =
+            serde_json::from_str(r#"{"theme_mode": "oled", "window_material": "mica_alt"}"#)
+                .unwrap();
+        assert_eq!(oled.resolved_theme_mode(false), ThemeMode::Oled);
+        assert_eq!(oled.window_material, WindowMaterial::MicaAlt);
     }
 }

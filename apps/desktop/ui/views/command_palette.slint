@@ -1,0 +1,234 @@
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../theme.slint";
+import { PaletteItem } from "../globals.slint";
+import { TwineTextField } from "../components.slint";
+
+export component CommandPaletteDialog inherits Rectangle {
+    in property <bool> open: false;
+    in property <[PaletteItem]> items;
+    callback query-changed(string);
+    callback execute(string);
+    callback close();
+
+    private property <string> query: "";
+    private property <int> selected-idx: 0;
+    private property <float> prog: 0.0;
+
+    states [
+        shown when root.open : {
+            prog: 1.0;
+            in { animate prog { duration: Theme.reduce-motion ? 0ms : 170ms; easing: cubic-bezier(0.16, 1, 0.3, 1); } }
+            out { animate prog { duration: Theme.reduce-motion ? 0ms : 110ms; easing: cubic-bezier(0.4, 0, 1, 1); } }
+        }
+    ]
+
+    changed open => {
+        if (root.open) {
+            root.query = "";
+            root.selected-idx = 0;
+            root.query-changed("");
+            palette-focus.focus();
+        }
+    }
+
+    changed items => {
+        if (root.selected-idx >= root.items.length) {
+            root.selected-idx = max(0, root.items.length - 1);
+        }
+    }
+
+    visible: self.prog > 0.01;
+    background: transparent;
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: parent.width;
+        height: parent.height;
+        background: Theme.dark-mode ? rgba(0, 0, 0, 0.50) : rgba(0, 0, 0, 0.22);
+        opacity: root.prog;
+
+        TouchArea {
+            enabled: root.open;
+            clicked => { root.close(); }
+        }
+    }
+
+    card := Rectangle {
+        width: min(500px, parent.width - 36px);
+        height: min(404px, parent.height - 80px);
+        x: (parent.width - self.width) / 2;
+        y: max(56px, (parent.height - self.height) / 3)
+            - 10px * (1.0 - root.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
+        border-radius: 11px;
+        background: Theme.bg-popover;
+        border-width: 1px;
+        border-color: Theme.border-strong;
+        opacity: root.prog;
+        transform-scale: Theme.reduce-motion ? 1.0 : (0.97 + 0.03 * root.prog);
+        clip: true;
+        drop-shadow-blur: 28px;
+        drop-shadow-offset-y: 12px;
+        drop-shadow-color: Theme.dark-mode ? rgba(0, 0, 0, 0.62) : rgba(0, 0, 0, 0.18);
+
+        TouchArea { enabled: root.open; }
+
+        palette-focus := FocusScope {
+            width: parent.width;
+            height: parent.height;
+
+            capture-key-pressed(ev) => {
+                if (ev.text == Key.Escape) {
+                    root.close();
+                    return accept;
+                }
+                if (ev.text == Key.DownArrow) {
+                    if (root.items.length > 0) {
+                        root.selected-idx = min(root.items.length - 1, root.selected-idx + 1);
+                    }
+                    return accept;
+                }
+                if (ev.text == Key.UpArrow) {
+                    root.selected-idx = max(0, root.selected-idx - 1);
+                    return accept;
+                }
+                if (ev.text == Key.Return) {
+                    if (root.selected-idx >= 0 && root.selected-idx < root.items.length) {
+                        root.execute(root.items[root.selected-idx].id);
+                    }
+                    return accept;
+                }
+                return reject;
+            }
+
+            VerticalLayout {
+                padding: 10px;
+                spacing: 8px;
+
+                TwineTextField {
+                    height: 36px;
+                    show-search-icon: true;
+                    placeholder: "Search servers, routing profiles, or commands...";
+                    text <=> root.query;
+                    edited(t) => {
+                        root.selected-idx = 0;
+                        root.query-changed(t);
+                    }
+                }
+
+                Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                if root.items.length == 0 : Rectangle {
+                    vertical-stretch: 1;
+                    Text {
+                        text: "No matching commands or servers";
+                        font-size: 12.5px;
+                        color: Theme.text-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+
+                if root.items.length > 0 : ListView {
+                    vertical-stretch: 1;
+
+                    for item[idx] in root.items : Rectangle {
+                        height: 44px;
+                        border-radius: 7px;
+                        background: idx == root.selected-idx
+                            ? Theme.accent-soft
+                            : (row-t.has-hover ? Theme.bg-card-hover : transparent);
+
+                        HorizontalLayout {
+                            padding-left: 10px;
+                            padding-right: 10px;
+                            spacing: 10px;
+
+                            Rectangle {
+                                width: 54px;
+                                height: 20px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 4px;
+                                background: item.kind == "server"
+                                    ? Theme.ctrl-active-bg
+                                    : (item.kind == "profile"
+                                        ? Theme.success-soft
+                                        : (item.kind == "auto" ? Theme.warning-soft : Theme.accent-soft));
+
+                                Text {
+                                    text: item.kind == "server"
+                                        ? "SERVER"
+                                        : (item.kind == "profile"
+                                            ? "ROUTE"
+                                            : (item.kind == "auto" ? "AUTO" : "CMD"));
+                                    font-size: 9.5px;
+                                    font-family: "Consolas";
+                                    font-weight: 700;
+                                    color: item.kind == "server"
+                                        ? Theme.text-secondary
+                                        : (item.kind == "profile"
+                                            ? Theme.success
+                                            : (item.kind == "auto" ? Theme.warning : Theme.accent));
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 1px;
+                                horizontal-stretch: 1;
+
+                                Text {
+                                    text: item.label;
+                                    font-size: 12.5px;
+                                    font-weight: item.active || idx == root.selected-idx ? 600 : 500;
+                                    color: Theme.text-primary;
+                                    overflow: elide;
+                                }
+
+                                if item.subtitle != "" : Text {
+                                    text: item.subtitle;
+                                    font-size: 10.5px;
+                                    color: Theme.text-muted;
+                                    overflow: elide;
+                                }
+                            }
+
+                            if item.badge != "" : Text {
+                                text: item.badge;
+                                font-size: 10.5px;
+                                font-family: "Consolas";
+                                color: item.active ? Theme.accent : Theme.text-secondary;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        row-t := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.selected-idx = idx;
+                                root.execute(item.id);
+                            }
+                        }
+                    }
+                }
+
+                Rectangle { height: 1px; background: Theme.border-subtle; }
+
+                HorizontalLayout {
+                    padding-left: 4px;
+                    padding-right: 4px;
+                    spacing: 12px;
+
+                    Text {
+                        text: "↑↓ navigate   Enter execute   Esc close";
+                        font-size: 10.5px;
+                        font-family: "Consolas";
+                        color: Theme.text-muted;
+                    }
+                }
+            }
+        }
+    }
+}

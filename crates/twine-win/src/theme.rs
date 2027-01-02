@@ -1,11 +1,15 @@
-//! Windows 11 theme detection, DWM dark titlebar, display refresh rate, and 1 ms high-FPS timer.
+//! Windows 11 theme detection, DWM dark/OLED titlebar, Mica backdrop, zero-flash creation cloak,
+//! display refresh rate, and 1 ms high-FPS timer.
 
+use std::cell::Cell;
 use std::ffi::{OsStr, c_void};
 use std::os::windows::ffi::OsStrExt;
 
-use windows::Win32::Foundation::{COLORREF, HWND, RECT};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_CAPTION_COLOR, DWMWA_CLOAK, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmSetWindowAttribute,
+    DWM_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TABBEDWINDOW,
+    DWMWA_CAPTION_COLOR, DWMWA_CLOAK, DWMWA_COLOR_DEFAULT, DWMWA_SYSTEMBACKDROP_TYPE,
+    DWMWA_USE_IMMERSIVE_DARK_MODE, DwmExtendFrameIntoClientArea, DwmFlush, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
     CreateSolidBrush, DEVMODEW, DeleteObject, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW,
@@ -16,14 +20,38 @@ use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, REG_DWORD, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW,
     RegQueryValueExW,
 };
+use windows::Win32::System::Threading::GetCurrentThreadId;
+use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, IsIconic, SPI_GETCLIENTAREAANIMATION, SW_RESTORE,
-    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, ShowWindow, SystemParametersInfoW,
+    CBT_CREATEWNDW, CallNextHookEx, GetClientRect, HCBT_CREATEWND, HHOOK, IsIconic,
+    SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
+    SetForegroundWindow, SetWindowsHookExW, ShowWindow, SystemParametersInfoW, UnhookWindowsHookEx,
+    WH_CBT, WS_CHILD,
 };
 use windows::core::PCWSTR;
 
 const PERSONALIZE_SUBKEY: &str =
     "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+
+thread_local! {
+    static CLOAK_HOOK: Cell<isize> = const { Cell::new(0) };
+    static CLOAK_DARK: Cell<bool> = const { Cell::new(true) };
+    static CLOAK_OLED: Cell<bool> = const { Cell::new(false) };
+    static CLOAK_MATERIAL: Cell<i32> = const { Cell::new(0) };
+    static CLOAKED_HWND: Cell<isize> = const { Cell::new(0) };
+}
+
+/// Returns the Win32 `COLORREF` (`0x00BBGGRR`) matching Twine's theme canvas.
+#[must_use]
+pub const fn canvas_color_bgr(dark: bool, oled: bool) -> u32 {
+    if oled {
+        0x0000_0000
+    } else if dark {
+        0x0017_1717
+    } else {
+        0x00F3_F3F3
+    }
+}
 
 /// Returns `true` if Windows 11 is currently configured to use Dark Mode for apps.
 #[must_use]
@@ -80,13 +108,52 @@ pub fn is_windows_dark_theme() -> bool {
 /// Applies Windows 11 native immersive dark or light titlebar chrome (`DWMWA_USE_IMMERSIVE_DARK_MODE`)
 /// and matches the caption color (`DWMWA_CAPTION_COLOR`) to Twine's canvas (`#171717` / `#F3F3F3`).
 pub fn set_window_dark_titlebar(hwnd_raw: isize, dark: bool) {
+    set_window_material(hwnd_raw, 0, dark, false);
+}
+
+/// Applies Windows 11 immersive dark/light titlebar chrome, caption color, and optional Mica backdrop.
+///
+/// `material_idx`: `0 = Solid`, `1 = Mica`, `2 = Mica Alt`.
+pub fn set_window_material(hwnd_raw: isize, material_idx: i32, dark: bool, oled: bool) {
     if hwnd_raw == 0 {
         return;
     }
     let hwnd = HWND(hwnd_raw as *mut c_void);
     let enabled: i32 = i32::from(dark);
-    let caption_color: u32 = if dark { 0x0017_1717 } else { 0x00F3_F3F3 };
-    // SAFETY: `hwnd` is a valid top-level window handle and both values are 4-byte Win32 scalars.
+    let (backdrop, margins, caption_color): (DWM_SYSTEMBACKDROP_TYPE, MARGINS, u32) =
+        match material_idx {
+            1 => (
+                DWMSBT_MAINWINDOW,
+                MARGINS {
+                    cxLeftWidth: -1,
+                    cxRightWidth: -1,
+                    cyTopHeight: -1,
+                    cyBottomHeight: -1,
+                },
+                DWMWA_COLOR_DEFAULT,
+            ),
+            2 => (
+                DWMSBT_TABBEDWINDOW,
+                MARGINS {
+                    cxLeftWidth: -1,
+                    cxRightWidth: -1,
+                    cyTopHeight: -1,
+                    cyBottomHeight: -1,
+                },
+                DWMWA_COLOR_DEFAULT,
+            ),
+            _ => (
+                DWMSBT_NONE,
+                MARGINS {
+                    cxLeftWidth: 0,
+                    cxRightWidth: 0,
+                    cyTopHeight: 0,
+                    cyBottomHeight: 0,
+                },
+                canvas_color_bgr(dark, oled),
+            ),
+        };
+    // SAFETY: `hwnd` is a valid top-level window handle and all values are plain Win32 scalars/structs.
     unsafe {
         let _ = DwmSetWindowAttribute(
             hwnd,
@@ -96,11 +163,24 @@ pub fn set_window_dark_titlebar(hwnd_raw: isize, dark: bool) {
         );
         let _ = DwmSetWindowAttribute(
             hwnd,
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            (&raw const backdrop).cast::<c_void>(),
+            u32::try_from(size_of::<DWM_SYSTEMBACKDROP_TYPE>()).unwrap_or(4),
+        );
+        let _ = DwmExtendFrameIntoClientArea(hwnd, &raw const margins);
+        let _ = DwmSetWindowAttribute(
+            hwnd,
             DWMWA_CAPTION_COLOR,
             (&raw const caption_color).cast::<c_void>(),
             u32::try_from(size_of::<u32>()).unwrap_or(4),
         );
     }
+}
+
+/// Waits for DWM to finish composing the current frame (reduces flicker right before uncloaking).
+pub fn dwm_flush() {
+    // SAFETY: Standard DWM synchronization call with no pointers or preconditions.
+    let _ = unsafe { DwmFlush() };
 }
 
 /// Cloaks or uncloaks a top-level window via DWM (`DWMWA_CLOAK`).
@@ -124,14 +204,24 @@ pub fn set_window_cloaked(hwnd_raw: isize, cloaked: bool) {
     };
 }
 
-/// Immediately fills a window's client area with Twine's theme canvas (`#171717` dark / `#F3F3F3` light)
-/// so the OS never displays an unpainted white rectangle before the first Slint frame presents.
+/// Immediately fills a window's client area with Twine's theme canvas so the OS never displays
+/// an unpainted white rectangle before the first Slint frame presents.
 pub fn paint_window_background(hwnd_raw: isize, dark: bool) {
+    paint_window_background_ex(hwnd_raw, dark, false, false);
+}
+
+/// Fills a window's client area with the exact canvas color for Dark, OLED, Light, or Mica mode.
+pub fn paint_window_background_ex(hwnd_raw: isize, dark: bool, oled: bool, mica: bool) {
     if hwnd_raw == 0 {
         return;
     }
     let hwnd = HWND(hwnd_raw as *mut c_void);
-    let color = COLORREF(if dark { 0x0017_1717 } else { 0x00F3_F3F3 });
+    let bgr = if mica {
+        0x0000_0000
+    } else {
+        canvas_color_bgr(dark, oled)
+    };
+    let color = COLORREF(bgr);
     let mut rect = RECT::default();
     // SAFETY: `hwnd` is a valid window handle; DC and solid brush are released before returning.
     unsafe {
@@ -149,6 +239,81 @@ pub fn paint_window_background(hwnd_raw: isize, dark: bool) {
         }
         let _ = ReleaseDC(Some(hwnd), hdc);
     }
+}
+
+/// Thread-local `WH_CBT` guard that cloaks newly created top-level windows *at birth*
+/// (during `CreateWindowExW` -> `HCBT_CREATEWND`, before `ShowWindow` can ever composite
+/// a white Win32 frame onto the screen).
+pub struct CreateCloakGuard {
+    hhook: Option<HHOOK>,
+}
+
+impl CreateCloakGuard {
+    /// Installs the temporary creation cloak hook on the current UI thread.
+    #[must_use]
+    pub fn install(material_idx: i32, dark: bool, oled: bool) -> Self {
+        CLOAK_DARK.with(|c| c.set(dark));
+        CLOAK_OLED.with(|c| c.set(oled));
+        CLOAK_MATERIAL.with(|c| c.set(material_idx));
+        CLOAKED_HWND.with(|c| c.set(0));
+        // SAFETY: Installs a thread-local `WH_CBT` hook targeting only the current UI thread.
+        let tid = unsafe { GetCurrentThreadId() };
+        let hhook = unsafe { SetWindowsHookExW(WH_CBT, Some(cbt_cloak_proc), None, tid) }.ok();
+        if let Some(h) = hhook {
+            CLOAK_HOOK.with(|c| c.set(h.0 as isize));
+        }
+        Self { hhook }
+    }
+
+    /// Returns the raw `HWND` captured and cloaked during creation, if any.
+    #[must_use]
+    pub fn captured_hwnd(&self) -> Option<isize> {
+        let raw = CLOAKED_HWND.with(Cell::get);
+        (raw != 0).then_some(raw)
+    }
+}
+
+impl Drop for CreateCloakGuard {
+    fn drop(&mut self) {
+        if let Some(h) = self.hhook.take() {
+            CLOAK_HOOK.with(|c| c.set(0));
+            // SAFETY: Paired 1:1 with `SetWindowsHookExW` on the same UI thread.
+            unsafe {
+                let _ = UnhookWindowsHookEx(h);
+            }
+        }
+    }
+}
+
+unsafe extern "system" fn cbt_cloak_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    if code == i32::try_from(HCBT_CREATEWND).unwrap_or(3) && lparam.0 != 0 {
+        let hwnd = HWND(wparam.0 as *mut c_void);
+        // SAFETY: When `code == HCBT_CREATEWND`, `lparam` points to a valid `CBT_CREATEWNDW`.
+        let is_child = unsafe {
+            let cbt = &*(lparam.0 as *const CBT_CREATEWNDW);
+            if cbt.lpcs.is_null() {
+                true
+            } else {
+                let style = u32::try_from((*cbt.lpcs).style).unwrap_or(0);
+                (style & WS_CHILD.0) != 0
+            }
+        };
+        if !is_child {
+            let dark = CLOAK_DARK.with(Cell::get);
+            let oled = CLOAK_OLED.with(Cell::get);
+            let material = CLOAK_MATERIAL.with(Cell::get);
+            let raw = hwnd.0 as isize;
+            set_window_cloaked(raw, true);
+            set_window_material(raw, material, dark, oled);
+            if CLOAKED_HWND.with(Cell::get) == 0 {
+                CLOAKED_HWND.with(|c| c.set(raw));
+            }
+        }
+    }
+    let hook_raw = CLOAK_HOOK.with(Cell::get);
+    let hhook = (hook_raw != 0).then_some(HHOOK(hook_raw as *mut c_void));
+    // SAFETY: Standard Win32 hook chaining.
+    unsafe { CallNextHookEx(hhook, code, wparam, lparam) }
 }
 
 /// Queries the primary display's current refresh rate in Hz (falls back to `60` if unavailable).
@@ -241,10 +406,19 @@ mod tests {
     }
 
     #[test]
+    fn canvas_colors_match_themes() {
+        assert_eq!(canvas_color_bgr(true, false), 0x0017_1717);
+        assert_eq!(canvas_color_bgr(true, true), 0x0000_0000);
+        assert_eq!(canvas_color_bgr(false, false), 0x00F3_F3F3);
+    }
+
+    #[test]
     fn bring_window_to_front_ignores_null_hwnd() {
         bring_window_to_front(0);
         set_window_cloaked(0, true);
         set_window_cloaked(0, false);
+        set_window_material(0, 1, true, false);
         paint_window_background(0, true);
+        paint_window_background_ex(0, true, true, false);
     }
 }

@@ -4,6 +4,7 @@ import { AppData, Logic } from "../globals.slint";
 import {
     TwinePageHeader, TwineSection, TwineDivider, TwineButton,
     TwineSegButton, TwineTextField, TwineCollapse, TwineAnimatedPage, TwineSegTrack,
+    TwineTrafficSparkline,
 } from "../components.slint";
 
 export component ConnectionsView inherits VerticalLayout {
@@ -23,9 +24,11 @@ export component ConnectionsView inherits VerticalLayout {
         root.prev-sub-tab = root.sub-tab;
     }
     private property <string> filter-text: "";
+    private property <int> conn-view-mode: 0; // 0 = Sockets, 1 = By App
     private property <string> selected-conn-id: "";
     private property <string> selected-conn-process: "";
     private property <string> selected-conn-dest: "";
+    private property <string> selected-conn-raw-dest: "";
     private property <string> selected-conn-rule: "";
     private property <string> selected-conn-outbound: "";
     private property <string> selected-conn-traffic: "";
@@ -134,7 +137,24 @@ export component ConnectionsView inherits VerticalLayout {
 
         HorizontalLayout {
             padding-right: 12px;
-            spacing: 10px;
+            spacing: 8px;
+
+            TwineSegTrack {
+                count: 2;
+                active-index: root.conn-view-mode;
+
+                TwineSegButton {
+                    label: "Sockets";
+                    active: root.conn-view-mode == 0;
+                    clicked => { root.conn-view-mode = 0; }
+                }
+
+                TwineSegButton {
+                    label: "By App";
+                    active: root.conn-view-mode == 1;
+                    clicked => { root.conn-view-mode = 1; }
+                }
+            }
 
             TwineTextField {
                 horizontal-stretch: 1;
@@ -152,23 +172,24 @@ export component ConnectionsView inherits VerticalLayout {
                 border-color: Theme.border-subtle;
 
                 HorizontalLayout {
-                    padding-left: 10px;
+                    padding-left: 8px;
                     padding-right: 10px;
                     spacing: 10px;
+
+                    if AppData.traffic-bars.length > 0 : TwineTrafficSparkline {
+                        width: 72px;
+                        height: 20px;
+                        y: (parent.height - self.height) / 2;
+                        bar-gap: 1.5px;
+                        show-baseline: false;
+                        bars: AppData.traffic-bars;
+                    }
 
                     Text {
                         text: "↓ \{AppData.down-speed}  ↑ \{AppData.up-speed}";
                         font-size: 11px;
                         font-family: "Consolas";
                         color: Theme.accent;
-                        vertical-alignment: center;
-                    }
-
-                    Text {
-                        text: "Total ↓ \{AppData.total-down}  ↑ \{AppData.total-up}";
-                        font-size: 11px;
-                        font-family: "Consolas";
-                        color: Theme.text-muted;
                         vertical-alignment: center;
                     }
                 }
@@ -196,7 +217,162 @@ export component ConnectionsView inherits VerticalLayout {
                 }
             }
 
-            if AppData.is-connected && AppData.connections.length == 0 : TwineSection {
+            if AppData.is-connected && root.conn-view-mode == 1 && AppData.app-traffic-items.length == 0 : TwineSection {
+                horizontal-stretch: 1;
+                vertical-stretch: 1;
+
+                Rectangle {
+                    vertical-stretch: 1;
+                    Text {
+                        text: "No active app traffic matching the current filter.";
+                        font-size: 12.5px;
+                        color: Theme.text-muted;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+
+            if AppData.is-connected && root.conn-view-mode == 1 && AppData.app-traffic-items.length > 0 : TwineSection {
+                horizontal-stretch: 1;
+                vertical-stretch: 1;
+
+                HorizontalLayout {
+                    padding-left: 14px;
+                    padding-right: 12px;
+                    padding-top: 8px;
+                    padding-bottom: 8px;
+                    spacing: 10px;
+
+                    Text { text: "Application"; horizontal-stretch: 2; font-size: 11px; font-weight: 600; color: Theme.text-muted; }
+                    Text { text: "Share"; width: 112px; font-size: 11px; font-weight: 600; color: Theme.text-muted; }
+                    Text { text: "Sockets"; width: 76px; font-size: 11px; font-weight: 600; color: Theme.text-muted; }
+                    Text { text: "Traffic"; width: 92px; font-size: 11px; font-weight: 600; color: Theme.text-muted; }
+                    Text { text: "Quick rule"; width: 124px; font-size: 11px; font-weight: 600; color: Theme.text-muted; horizontal-alignment: right; }
+                }
+
+                TwineDivider {}
+
+                ListView {
+                    vertical-stretch: 1;
+
+                    for app[aidx] in AppData.app-traffic-items : Rectangle {
+                        height: 44px;
+                        background: app-t.has-hover ? Theme.bg-card-hover : transparent;
+
+                        app-t := TouchArea {}
+
+                        HorizontalLayout {
+                            padding-left: 14px;
+                            padding-right: 12px;
+                            spacing: 10px;
+
+                            HorizontalLayout {
+                                horizontal-stretch: 2;
+                                spacing: 8px;
+
+                                if app.has-icon : Image {
+                                    source: app.icon;
+                                    width: 18px;
+                                    height: 18px;
+                                    y: (parent.height - self.height) / 2;
+                                }
+
+                                if !app.has-icon : Rectangle {
+                                    width: 18px;
+                                    height: 18px;
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 4px;
+                                    background: Theme.ctrl-active-bg;
+                                }
+
+                                VerticalLayout {
+                                    alignment: center;
+                                    spacing: 1px;
+                                    horizontal-stretch: 1;
+
+                                    Text {
+                                        text: app.process;
+                                        font-size: 12px;
+                                        font-weight: 600;
+                                        color: Theme.text-primary;
+                                        overflow: elide;
+                                    }
+
+                                    Text {
+                                        text: "\{app.proxy-count} proxy · \{app.direct-count} direct";
+                                        font-size: 10px;
+                                        color: Theme.text-muted;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                width: 112px;
+                                height: 6px;
+                                y: (parent.height - self.height) / 2;
+                                border-radius: 3px;
+                                background: Theme.bg-input;
+                                clip: true;
+
+                                Rectangle {
+                                    x: 0px;
+                                    y: 0px;
+                                    width: max(4px, parent.width * clamp(app.share-ratio, 0.0, 1.0));
+                                    height: parent.height;
+                                    border-radius: 3px;
+                                    background: Theme.accent;
+                                }
+                            }
+
+                            Text {
+                                text: "\{app.socket-count}";
+                                width: 76px;
+                                font-size: 11.5px;
+                                font-family: "Consolas";
+                                color: Theme.text-secondary;
+                                vertical-alignment: center;
+                            }
+
+                            Text {
+                                text: app.traffic-text;
+                                width: 92px;
+                                font-size: 11px;
+                                font-family: "Consolas";
+                                color: Theme.text-secondary;
+                                vertical-alignment: center;
+                            }
+
+                            HorizontalLayout {
+                                width: 124px;
+                                spacing: 5px;
+                                alignment: end;
+
+                                if app.process != "Unknown" : TwineButton {
+                                    label: "Direct";
+                                    clicked => { Logic.quick-add-conn-rule("process", app.process, 1); }
+                                }
+
+                                if app.process != "Unknown" : TwineButton {
+                                    label: "Proxy";
+                                    clicked => { Logic.quick-add-conn-rule("process", app.process, 0); }
+                                }
+                            }
+                        }
+
+                        if aidx + 1 < AppData.app-traffic-items.length : Rectangle {
+                            x: 0px;
+                            y: parent.height - 1px;
+                            width: parent.width;
+                            height: 1px;
+                            background: Theme.border-subtle;
+                        }
+                    }
+                }
+            }
+
+            if AppData.is-connected && root.conn-view-mode == 0 && AppData.connections.length == 0 : TwineSection {
                 horizontal-stretch: 1;
                 vertical-stretch: 1;
 
@@ -212,7 +388,7 @@ export component ConnectionsView inherits VerticalLayout {
                 }
             }
 
-            if AppData.is-connected && AppData.connections.length > 0 : TwineSection {
+            if AppData.is-connected && root.conn-view-mode == 0 && AppData.connections.length > 0 : TwineSection {
                 horizontal-stretch: 1;
                 vertical-stretch: 1;
 
@@ -251,6 +427,7 @@ export component ConnectionsView inherits VerticalLayout {
                                 root.selected-conn-id = conn.id;
                                 root.selected-conn-process = conn.process != "" ? conn.process : "—";
                                 root.selected-conn-dest = "\{conn.network} \{conn.destination}";
+                                root.selected-conn-raw-dest = conn.destination;
                                 root.selected-conn-rule = conn.rule;
                                 root.selected-conn-outbound = conn.outbound;
                                 root.selected-conn-traffic = conn.traffic;
@@ -409,7 +586,22 @@ export component ConnectionsView inherits VerticalLayout {
                             horizontal-stretch: 0;
 
                             HorizontalLayout {
-                                spacing: 6px;
+                                spacing: 5px;
+
+                                if root.selected-conn-raw-dest != "" : TwineButton {
+                                    label: "Domain → Direct";
+                                    clicked => { Logic.quick-add-conn-rule("suffix", root.selected-conn-raw-dest, 1); }
+                                }
+
+                                if root.selected-conn-raw-dest != "" : TwineButton {
+                                    label: "Domain → Proxy";
+                                    clicked => { Logic.quick-add-conn-rule("suffix", root.selected-conn-raw-dest, 0); }
+                                }
+
+                                if root.selected-conn-process != "" && root.selected-conn-process != "—" : TwineButton {
+                                    label: "App → Direct";
+                                    clicked => { Logic.quick-add-conn-rule("process", root.selected-conn-process, 1); }
+                                }
 
                                 TwineButton {
                                     label: "Copy";

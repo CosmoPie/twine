@@ -21,7 +21,8 @@ pub use routing::{
 };
 pub use settings::{
     AccentColor, AppSettings, CoreMode, FragmentConfig, GlobalAutoSelectConfig, InboundMode,
-    NoiseConfig, PingType, ProxyPingMode, ServerSortOrder, SpeedTestProvider,
+    NoiseConfig, PingType, ProxyPingMode, ServerSortOrder, SpeedTestProvider, ThemeMode,
+    WindowMaterial,
 };
 pub use subscription::{
     Subscription, SubscriptionMeta, SubscriptionUserInfo, global_node_exclusion_key, is_lte_node,

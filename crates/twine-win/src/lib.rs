@@ -60,13 +60,14 @@ pub use single_instance::{
 };
 pub use sysproxy::WinSystemProxy;
 pub use theme::{
-    HighResTimerGuard, are_windows_animations_enabled, bring_window_to_front,
-    is_windows_dark_theme, paint_window_background, primary_monitor_refresh_hz, set_window_cloaked,
-    set_window_dark_titlebar,
+    CreateCloakGuard, HighResTimerGuard, are_windows_animations_enabled, bring_window_to_front,
+    canvas_color_bgr, dwm_flush, is_windows_dark_theme, paint_window_background,
+    paint_window_background_ex, primary_monitor_refresh_hz, set_window_cloaked,
+    set_window_dark_titlebar, set_window_material,
 };
 pub use tray_icon::{
     FlyoutDismissHook, TrayClickEvent, WinTrayIcon, configure_tray_flyout_hwnd,
-    position_and_show_flyout,
+    configure_tray_flyout_hwnd_ex, position_and_show_flyout,
 };
 pub use twine_core::{SING_BOX_VERSION, XRAY_CORE_VERSION};
 pub use twine_ipc::IPC_PROTOCOL_VERSION;

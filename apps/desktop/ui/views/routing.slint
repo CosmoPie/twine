@@ -369,6 +369,7 @@ export component RoutingView inherits Rectangle {
 
     // Rules master-detail editor state
     private property <string> rules-filter: "";
+    private property <string> route-test-draft: "";
     private property <string> draft-rule-name: AppData.selected-rule-name;
     private property <string> selected-entry-kind: "suffix";
     private property <string> entry-draft: "";
@@ -765,6 +766,47 @@ export component RoutingView inherits Rectangle {
             }
         }
 
+        // Offline Route Tester: instantly shows which rule/preset matches a domain, IP, or .exe
+        HorizontalLayout {
+            padding-right: 12px;
+            spacing: 8px;
+
+            TwineTextField {
+                width: 280px;
+                show-search-icon: true;
+                mono: true;
+                placeholder: "Test route: discord.com, 192.168.1.1, steam.exe...";
+                text <=> root.route-test-draft;
+                edited(q) => { Logic.test-route(q); }
+            }
+
+            if root.route-test-draft != "" && AppData.route-test-result != "" : Rectangle {
+                height: 28px;
+                horizontal-stretch: 1;
+                border-radius: 6px;
+                background: AppData.route-test-action == "BLOCK"
+                    ? Theme.danger-soft
+                    : (AppData.route-test-action == "DIRECT" ? Theme.success-soft : Theme.accent-soft);
+
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 8px;
+
+                    Text {
+                        text: AppData.route-test-result;
+                        font-size: 11.5px;
+                        font-weight: 500;
+                        color: AppData.route-test-action == "BLOCK"
+                            ? Theme.danger
+                            : (AppData.route-test-action == "DIRECT" ? Theme.success : Theme.accent);
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+        }
+
         HorizontalLayout {
             padding-right: 12px;
             spacing: 12px;
@@ -818,14 +860,16 @@ export component RoutingView inherits Rectangle {
 
                     for rule[idx] in AppData.rules : Rectangle {
                         height: 46px;
-                        background: rule.selected
-                            ? Theme.bg-row-selected
-                            : (r-touch.has-hover ? Theme.bg-card-hover : transparent);
+                        background: (root.route-test-draft != "" && AppData.route-test-rule-id == rule.id)
+                            ? Theme.accent-soft
+                            : (rule.selected
+                                ? Theme.bg-row-selected
+                                : (r-touch.has-hover ? Theme.bg-card-hover : transparent));
 
                         animate background { duration: 130ms; easing: cubic-bezier(0.22, 1, 0.36, 1); }
 
-                        // Selection accent bar
-                        if rule.selected : Rectangle {
+                        // Selection / matched-route accent bar
+                        if rule.selected || (root.route-test-draft != "" && AppData.route-test-rule-id == rule.id) : Rectangle {
                             x: 0px;
                             y: 9px;
                             width: 3px;

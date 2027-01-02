@@ -30,14 +30,14 @@ use tokio::sync::mpsc;
 use twine_core::runtime::SystemProxyAdapter;
 use twine_core::storage::{ConfigStore, JsonFileStore};
 use twine_win::{
-    FlyoutDismissHook, GlobalHotkeyGuard, HighResTimerGuard, MouseNavButton, NetworkChangeWatcher,
-    SING_BOX_VERSION, SingleInstanceGuard, TOGGLE_CONNECT_HOTKEY_ID, TrayClickEvent,
-    WinSystemProxy, WinTrayIcon, XButtonHook, XRAY_CORE_VERSION, app_data_dir,
-    are_windows_animations_enabled, bring_window_to_front, configure_tray_flyout_hwnd,
-    forward_to_running_instance, install_console_ctrl_cleanup, is_deep_link_arg,
-    is_windows_dark_theme, paint_window_background, position_and_show_flyout,
-    primary_monitor_refresh_hz, run_emergency_cleanup, run_proxy_guard, set_window_cloaked,
-    set_window_dark_titlebar,
+    CreateCloakGuard, FlyoutDismissHook, GlobalHotkeyGuard, HighResTimerGuard, MouseNavButton,
+    NetworkChangeWatcher, SING_BOX_VERSION, SingleInstanceGuard, TOGGLE_CONNECT_HOTKEY_ID,
+    TrayClickEvent, WinSystemProxy, WinTrayIcon, XButtonHook, XRAY_CORE_VERSION, app_data_dir,
+    are_windows_animations_enabled, bring_window_to_front, canvas_color_bgr,
+    configure_tray_flyout_hwnd_ex, dwm_flush, forward_to_running_instance,
+    install_console_ctrl_cleanup, is_deep_link_arg, is_windows_dark_theme,
+    paint_window_background_ex, position_and_show_flyout, primary_monitor_refresh_hz,
+    run_emergency_cleanup, run_proxy_guard, set_window_cloaked, set_window_material,
 };
 
 use controller::{
@@ -114,6 +114,8 @@ fn main() -> Result<()> {
     {
         let main_theme = window.global::<Theme>();
         let tray_theme = tray.global::<Theme>();
+        tray_theme.set_theme_mode(main_theme.get_theme_mode());
+        tray_theme.set_window_material(main_theme.get_window_material());
         tray_theme.set_dark_mode(main_theme.get_dark_mode());
         tray_theme.set_accent_idx(main_theme.get_accent_idx());
         tray_theme.set_reduce_motion(main_theme.get_reduce_motion());
@@ -197,11 +199,14 @@ fn main() -> Result<()> {
                         }
                         t.set_profile_open(false);
                         t.set_flyout_revealed(false);
+                        let dark = t.global::<Theme>().get_dark_mode();
+                        let oled = t.global::<Theme>().get_oled_mode();
+                        let _cloak = CreateCloakGuard::install(0, dark, oled);
                         let _ = t.show();
                         vis_r.store(true, Ordering::Relaxed);
                         if let Some(hwnd) = extract_win32_hwnd(&t) {
-                            let dark = t.global::<Theme>().get_dark_mode();
-                            configure_tray_flyout_hwnd(hwnd, dark);
+                            configure_tray_flyout_hwnd_ex(hwnd, dark, oled);
+                            paint_window_background_ex(hwnd, dark, oled, false);
                             TRAY_DISMISS_HOOK.with(|cell| {
                                 let needs_hook =
                                     cell.borrow().as_ref().is_none_or(|h| h.raw_hwnd() != hwnd);
@@ -232,6 +237,7 @@ fn main() -> Result<()> {
                             #[allow(clippy::cast_possible_truncation)]
                             let phys_h = (492.0 * scale).round() as i32;
                             let anchored_top = position_and_show_flyout(hwnd, x, y, phys_w, phys_h);
+                            set_window_cloaked(hwnd, false);
                             t.set_reveal_from_top(anchored_top);
                         }
                         trigger_tray_reveal(&t, &gen_r);
@@ -263,6 +269,7 @@ fn main() -> Result<()> {
     });
 
     let halftone_timer = Rc::new(slint::Timer::default());
+    let hook_slot: Rc<RefCell<Option<XButtonHook>>> = Rc::new(RefCell::new(None));
     wire_ui_callbacks(
         &window,
         &tray,
@@ -272,6 +279,7 @@ fn main() -> Result<()> {
         &high_res_slot,
         &cancel_handle,
         &connect_cancel,
+        &hook_slot,
     );
     wire_tray_callbacks(
         &tray,
@@ -365,10 +373,11 @@ fn main() -> Result<()> {
         show_main_window(&window, &main_initial_shown);
     }
 
-    let (hook_slot, hook_timer) = start_hwnd_hook_timer(
+    let hook_timer = start_hwnd_hook_timer(
         &window,
         &hero_size,
         &tx,
+        &hook_slot,
         &hotkey_slot,
         initial_settings.global_hotkey_enabled,
     );
@@ -395,15 +404,17 @@ fn apply_initial_window_visuals(
     window: &AppWindow,
     initial_settings: &twine_core::model::AppSettings,
 ) -> (u8, u8, u8) {
-    let dark = initial_settings
-        .theme_dark
-        .unwrap_or_else(is_windows_dark_theme);
+    let mode = initial_settings.resolved_theme_mode(is_windows_dark_theme());
+    let dark = mode.is_dark();
+    let material_idx = initial_settings.window_material.to_index();
     let accent = initial_settings.accent_color;
     let accent_rgb = accent.rgb(dark);
     let refresh_hz = i32::try_from(primary_monitor_refresh_hz()).unwrap_or(60);
 
     {
         let theme = window.global::<Theme>();
+        theme.set_theme_mode(mode.to_index());
+        theme.set_window_material(material_idx);
         theme.set_dark_mode(dark);
         theme.set_accent_idx(accent.to_index());
         theme.set_reduce_motion(!are_windows_animations_enabled());
@@ -475,14 +486,14 @@ fn start_hwnd_hook_timer(
     window: &AppWindow,
     hero_size: &Rc<Cell<(f32, f32)>>,
     tx: &mpsc::UnboundedSender<UiCommand>,
+    hook_slot: &Rc<RefCell<Option<XButtonHook>>>,
     hotkey_slot: &Rc<RefCell<Option<GlobalHotkeyGuard>>>,
     register_hotkey: bool,
-) -> (Rc<RefCell<Option<XButtonHook>>>, Rc<slint::Timer>) {
-    let hook_slot: Rc<RefCell<Option<XButtonHook>>> = Rc::new(RefCell::new(None));
+) -> Rc<slint::Timer> {
     let hook_timer = Rc::new(slint::Timer::default());
     let hook_timer_weak = Rc::downgrade(&hook_timer);
     let win_weak = window.as_weak();
-    let slot = Rc::clone(&hook_slot);
+    let slot = Rc::clone(hook_slot);
     let hk_slot = Rc::clone(hotkey_slot);
     let hero_sz = Rc::clone(hero_size);
     let tx_cb = tx.clone();
@@ -499,14 +510,25 @@ fn start_hwnd_hook_timer(
                     .as_ref()
                     .is_some_and(|h| h.raw_hwnd() == hwnd_raw);
                 if !already_attached {
+                    let theme = win.global::<Theme>();
+                    let is_dark = theme.get_dark_mode();
+                    let is_oled = theme.get_oled_mode();
+                    let material_idx = theme.get_window_material();
                     let new_hook = install_xbutton_hook_for_hwnd(hwnd_raw, &win, &tx_cb);
+                    if let Some(ref h) = new_hook {
+                        let bgr = if material_idx != 0 {
+                            0x0000_0000
+                        } else {
+                            canvas_color_bgr(is_dark, is_oled)
+                        };
+                        h.set_erase_color(bgr);
+                    }
                     *slot.borrow_mut() = new_hook;
                     if register_hotkey {
                         *hk_slot.borrow_mut() =
                             GlobalHotkeyGuard::register_toggle_connect(hwnd_raw);
                     }
-                    let is_dark = win.global::<Theme>().get_dark_mode();
-                    set_window_dark_titlebar(hwnd_raw, is_dark);
+                    set_window_material(hwnd_raw, material_idx, is_dark, is_oled);
                     let (hw, hh) = hero_sz.get();
                     refresh_halftone_for_window(&win, hw, hh);
                     if let Some(timer) = hook_timer_weak.upgrade() {
@@ -516,7 +538,7 @@ fn start_hwnd_hook_timer(
             }
         },
     );
-    (hook_slot, hook_timer)
+    hook_timer
 }
 
 fn wire_navigation_callbacks(window: &AppWindow, history: &Rc<RefCell<NavHistory>>) {
@@ -650,17 +672,18 @@ fn trigger_window_reveal(win: &AppWindow) {
     });
 }
 
-/// Shows the main window without the blinding Win32 white startup flash.
+/// Shows the main window with zero Win32 white startup flash across Solid, OLED, Light, and Mica modes.
 ///
-/// On the very first `show()` (cold start or first restore after `--minimized`), immediately
-/// cloaks the HWND via `DWMWA_CLOAK`, applies the dark/light titlebar + caption color, and
-/// paints the client area with the theme canvas color. Uncloaks once the first Slint frame
-/// finishes rendering (`RenderingState::AfterRendering`), with a 350 ms safety fallback timer.
+/// Uses a temporary thread-local `WH_CBT` (`HCBT_CREATEWND`) guard around the very first `win.show()`
+/// so the HWND is cloaked via `DWMWA_CLOAK` and configured with the matching theme titlebar/material
+/// *at birth* (before `ShowWindow` can ever composite a white frame onto the screen). Lifts the cloak
+/// only after the first Slint frame finishes rendering (`RenderingState::AfterRendering`) and
+/// `DwmFlush()` confirms composition, with a 350 ms safety fallback timer.
 fn show_main_window(win: &AppWindow, initial_shown: &Arc<AtomicBool>) {
     win.set_window_revealed(false);
-    let _ = win.show();
 
     if initial_shown.swap(true, Ordering::AcqRel) {
+        let _ = win.show();
         if let Some(hwnd) = extract_win32_hwnd(win) {
             bring_window_to_front(hwnd);
         }
@@ -668,26 +691,42 @@ fn show_main_window(win: &AppWindow, initial_shown: &Arc<AtomicBool>) {
         return;
     }
 
-    let Some(hwnd) = extract_win32_hwnd(win) else {
+    let theme = win.global::<Theme>();
+    let dark = theme.get_dark_mode();
+    let oled = theme.get_oled_mode();
+    let material_idx = theme.get_window_material();
+    let mica = material_idx != 0;
+
+    // Cloak the HWND *before* winit creates & shows it!
+    let cloak_guard = CreateCloakGuard::install(material_idx, dark, oled);
+    let _ = win.show();
+    let captured = cloak_guard.captured_hwnd();
+    drop(cloak_guard);
+
+    let Some(hwnd) = extract_win32_hwnd(win).or(captured) else {
         trigger_window_reveal(win);
         return;
     };
-    let dark = win.global::<Theme>().get_dark_mode();
     set_window_cloaked(hwnd, true);
-    set_window_dark_titlebar(hwnd, dark);
-    paint_window_background(hwnd, dark);
+    set_window_material(hwnd, material_idx, dark, oled);
+    paint_window_background_ex(hwnd, dark, oled, mica);
+    win.window().request_redraw();
 
     let uncloaked = Arc::new(AtomicBool::new(false));
+    let rendered_frames = Arc::new(AtomicU64::new(0));
     let uncloak_render = Arc::clone(&uncloaked);
+    let frames_render = Arc::clone(&rendered_frames);
     let weak_render = win.as_weak();
     let notifier_ok = win
         .window()
         .set_rendering_notifier(move |state, _| {
             if matches!(state, slint::RenderingState::AfterRendering)
+                && frames_render.fetch_add(1, Ordering::AcqRel) >= 1
                 && !uncloak_render.swap(true, Ordering::AcqRel)
             {
                 let weak_ui = weak_render.clone();
                 let _ = slint::invoke_from_event_loop(move || {
+                    dwm_flush();
                     set_window_cloaked(hwnd, false);
                     bring_window_to_front(hwnd);
                     if let Some(w) = weak_ui.upgrade() {
@@ -703,6 +742,7 @@ fn show_main_window(win: &AppWindow, initial_shown: &Arc<AtomicBool>) {
     let weak_fb = win.as_weak();
     slint::Timer::single_shot(Duration::from_millis(fallback_ms), move || {
         if !uncloak_fb.swap(true, Ordering::AcqRel) {
+            dwm_flush();
             set_window_cloaked(hwnd, false);
             bring_window_to_front(hwnd);
             if let Some(w) = weak_fb.upgrade() {
@@ -838,6 +878,7 @@ fn wire_ui_callbacks(
     high_res_slot: &Arc<Mutex<Option<HighResTimerGuard>>>,
     cancel_handle: &SharedCancelHandle,
     connect_cancel: &SharedConnectCancel,
+    hook_slot: &Rc<RefCell<Option<XButtonHook>>>,
 ) {
     let logic = window.global::<Logic>();
     wire_core_and_diag_callbacks(
@@ -850,6 +891,7 @@ fn wire_ui_callbacks(
         high_res_slot,
         cancel_handle,
         connect_cancel,
+        hook_slot,
     );
     wire_routing_profile_callbacks(&logic, tx);
     wire_rule_editor_callbacks(&logic, tx);
@@ -868,6 +910,7 @@ fn wire_core_and_diag_callbacks(
     high_res_slot: &Arc<Mutex<Option<HighResTimerGuard>>>,
     cancel_handle: &SharedCancelHandle,
     connect_cancel: &SharedConnectCancel,
+    hook_slot: &Rc<RefCell<Option<XButtonHook>>>,
 ) {
     {
         let ch = std::sync::Arc::clone(cancel_handle);
@@ -946,6 +989,7 @@ fn wire_core_and_diag_callbacks(
         hero_size,
         halftone_timer,
         high_res_slot,
+        hook_slot,
     );
 }
 
@@ -1012,6 +1056,7 @@ fn wire_mode_and_sub_callbacks(logic: &Logic<'_>, tx: &mpsc::UnboundedSender<UiC
     }
 }
 
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 fn wire_connection_and_theme_callbacks(
     logic: &Logic<'_>,
     window: &AppWindow,
@@ -1020,6 +1065,7 @@ fn wire_connection_and_theme_callbacks(
     hero_size: &Rc<Cell<(f32, f32)>>,
     halftone_timer: &Rc<slint::Timer>,
     high_res_slot: &Arc<Mutex<Option<HighResTimerGuard>>>,
+    hook_slot: &Rc<RefCell<Option<XButtonHook>>>,
 ) {
     {
         let tx = tx.clone();
@@ -1032,21 +1078,151 @@ fn wire_connection_and_theme_callbacks(
         let win_weak = window.as_weak();
         let tray_weak = tray.as_weak();
         let hero_sz = Rc::clone(hero_size);
+        let hslot = Rc::clone(hook_slot);
         logic.on_theme_changed(move |dark| {
+            let mode_idx = if dark { 0 } else { 2 };
             if let Some(win) = win_weak.upgrade() {
+                let theme = win.global::<Theme>();
+                theme.set_theme_mode(mode_idx);
+                theme.set_dark_mode(dark);
+                let material_idx = theme.get_window_material();
                 if let Some(hwnd) = extract_win32_hwnd(&win) {
-                    set_window_dark_titlebar(hwnd, dark);
+                    set_window_material(hwnd, material_idx, dark, false);
+                }
+                if let Some(ref h) = *hslot.borrow() {
+                    h.set_erase_color(if material_idx != 0 {
+                        0x0000_0000
+                    } else {
+                        canvas_color_bgr(dark, false)
+                    });
                 }
                 let (hw, hh) = hero_sz.get();
                 refresh_halftone_for_window(&win, hw, hh);
             }
             if let Some(t) = tray_weak.upgrade() {
-                t.global::<Theme>().set_dark_mode(dark);
+                let th = t.global::<Theme>();
+                th.set_theme_mode(mode_idx);
+                th.set_dark_mode(dark);
                 if let Some(hwnd) = extract_win32_hwnd(&t) {
-                    configure_tray_flyout_hwnd(hwnd, dark);
+                    configure_tray_flyout_hwnd_ex(hwnd, dark, false);
                 }
             }
-            let _ = tx.send(UiCommand::ThemeChanged(dark));
+            let _ = tx.send(UiCommand::ThemeModeChanged(mode_idx));
+        });
+    }
+    {
+        let tx = tx.clone();
+        let win_weak = window.as_weak();
+        let tray_weak = tray.as_weak();
+        let hero_sz = Rc::clone(hero_size);
+        let hslot = Rc::clone(hook_slot);
+        logic.on_theme_mode_changed(move |mode_idx| {
+            let dark = mode_idx != 2;
+            let oled = mode_idx == 1;
+            if let Some(win) = win_weak.upgrade() {
+                let theme = win.global::<Theme>();
+                theme.set_theme_mode(mode_idx);
+                theme.set_dark_mode(dark);
+                let material_idx = theme.get_window_material();
+                if let Some(hwnd) = extract_win32_hwnd(&win) {
+                    set_window_material(hwnd, material_idx, dark, oled);
+                }
+                if let Some(ref h) = *hslot.borrow() {
+                    h.set_erase_color(if material_idx != 0 {
+                        0x0000_0000
+                    } else {
+                        canvas_color_bgr(dark, oled)
+                    });
+                }
+                let (hw, hh) = hero_sz.get();
+                refresh_halftone_for_window(&win, hw, hh);
+            }
+            if let Some(t) = tray_weak.upgrade() {
+                let th = t.global::<Theme>();
+                th.set_theme_mode(mode_idx);
+                th.set_dark_mode(dark);
+                if let Some(hwnd) = extract_win32_hwnd(&t) {
+                    configure_tray_flyout_hwnd_ex(hwnd, dark, oled);
+                }
+            }
+            let _ = tx.send(UiCommand::ThemeModeChanged(mode_idx));
+        });
+    }
+    {
+        let tx = tx.clone();
+        let win_weak = window.as_weak();
+        let tray_weak = tray.as_weak();
+        let hslot = Rc::clone(hook_slot);
+        logic.on_window_material_changed(move |material_idx| {
+            if let Some(win) = win_weak.upgrade() {
+                let theme = win.global::<Theme>();
+                theme.set_window_material(material_idx);
+                let dark = theme.get_dark_mode();
+                let oled = theme.get_oled_mode();
+                if let Some(hwnd) = extract_win32_hwnd(&win) {
+                    set_window_material(hwnd, material_idx, dark, oled);
+                }
+                if let Some(ref h) = *hslot.borrow() {
+                    h.set_erase_color(if material_idx != 0 {
+                        0x0000_0000
+                    } else {
+                        canvas_color_bgr(dark, oled)
+                    });
+                }
+            }
+            if let Some(t) = tray_weak.upgrade() {
+                t.global::<Theme>().set_window_material(material_idx);
+            }
+            let _ = tx.send(UiCommand::WindowMaterialChanged(material_idx));
+        });
+    }
+    {
+        let tx = tx.clone();
+        logic.on_check_exit_ip(move || {
+            let _ = tx.send(UiCommand::CheckExitIp);
+        });
+    }
+    {
+        let tx = tx.clone();
+        logic.on_toggle_favorite_node(move |sub_id, node_id| {
+            let _ = tx.send(UiCommand::ToggleFavoriteNode {
+                sub_id: sub_id.to_string(),
+                node_id: node_id.to_string(),
+            });
+        });
+    }
+    {
+        let tx = tx.clone();
+        logic.on_toggle_favorites_collapsed(move || {
+            let _ = tx.send(UiCommand::ToggleFavoritesCollapsed);
+        });
+    }
+    {
+        let tx = tx.clone();
+        logic.on_test_route(move |q| {
+            let _ = tx.send(UiCommand::TestRoute(q.to_string()));
+        });
+    }
+    {
+        let tx = tx.clone();
+        logic.on_quick_add_conn_rule(move |kind, value, action| {
+            let _ = tx.send(UiCommand::QuickAddConnRule {
+                kind: kind.to_string(),
+                value: value.to_string(),
+                action,
+            });
+        });
+    }
+    {
+        let tx = tx.clone();
+        logic.on_refresh_command_palette(move |q| {
+            let _ = tx.send(UiCommand::RefreshCommandPalette(q.to_string()));
+        });
+    }
+    {
+        let tx = tx.clone();
+        logic.on_run_command_palette(move |id| {
+            let _ = tx.send(UiCommand::RunCommandPalette(id.to_string()));
         });
     }
     {

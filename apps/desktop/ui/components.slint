@@ -1,6 +1,6 @@
 import { ListView } from "std-widgets.slint";
 import { Theme } from "theme.slint";
-import { AutoSelectBtnItem, AutoSelectBtnRow, ExclusionNodeItem, PoolServerItem, SelectOverlay, TrafficBar } from "globals.slint";
+import { AutoSelectBtnItem, AutoSelectBtnRow, ExclusionNodeItem, PoolServerItem, SelectOverlay, TrafficBar, TooltipOverlay, ToastOverlay } from "globals.slint";
 
 // ---------------------------------------------------------------------------
 // Shared page & section chrome (Twine unified department language)
@@ -1931,6 +1931,202 @@ export component TwineExclusionPanel inherits VerticalLayout {
                         background: Theme.border-subtle;
                     }
                 }
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Global overlays: Hover Tooltip, Floating Toast, and Live Traffic Sparkline
+// ---------------------------------------------------------------------------
+
+export component TwineTooltipPopup inherits Rectangle {
+    in property <length> host-width: 980px;
+    in property <length> host-height: 640px;
+
+    private property <float> prog: TooltipOverlay.open ? 1.0 : 0.0;
+    states [
+        shown when TooltipOverlay.open : {
+            prog: 1.0;
+            in { animate prog { duration: Theme.reduce-motion ? 0ms : 140ms; delay: 220ms; easing: cubic-bezier(0.16, 1, 0.3, 1); } }
+            out { animate prog { duration: 70ms; easing: ease-out; } }
+        }
+    ]
+
+    visible: self.prog > 0.01 && TooltipOverlay.text != "";
+    width: tip-body.preferred-width;
+    height: tip-body.preferred-height;
+    x: (TooltipOverlay.placement == 0
+            ? (TooltipOverlay.anchor-x + TooltipOverlay.anchor-w + 8px)
+            : (TooltipOverlay.anchor-x + (TooltipOverlay.anchor-w - self.width) / 2))
+        .clamp(8px, max(8px, root.host-width - self.width - 8px));
+    y: (TooltipOverlay.placement == 0
+            ? (TooltipOverlay.anchor-y + (TooltipOverlay.anchor-h - self.height) / 2)
+            : (TooltipOverlay.placement == 2
+                ? (TooltipOverlay.anchor-y - self.height - 7px)
+                : (TooltipOverlay.anchor-y + TooltipOverlay.anchor-h + 7px)))
+        .clamp(8px, max(8px, root.host-height - self.height - 8px));
+    border-radius: 6px;
+    background: Theme.bg-popover;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    opacity: self.prog;
+    drop-shadow-blur: 14px;
+    drop-shadow-offset-y: 4px;
+    drop-shadow-color: Theme.dark-mode ? rgba(0, 0, 0, 0.55) : rgba(0, 0, 0, 0.14);
+
+    tip-body := HorizontalLayout {
+        padding-left: 9px;
+        padding-right: 9px;
+        padding-top: 5px;
+        padding-bottom: 5px;
+        spacing: 7px;
+
+        Text {
+            text: TooltipOverlay.text;
+            font-size: 11.5px;
+            font-weight: 500;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+        }
+
+        if TooltipOverlay.shortcut != "" : Rectangle {
+            height: 17px;
+            y: (parent.height - self.height) / 2;
+            border-radius: 4px;
+            background: Theme.ctrl-active-bg;
+
+            HorizontalLayout {
+                padding-left: 5px;
+                padding-right: 5px;
+
+                Text {
+                    text: TooltipOverlay.shortcut;
+                    font-size: 10px;
+                    font-family: "Consolas";
+                    font-weight: 600;
+                    color: Theme.text-secondary;
+                    vertical-alignment: center;
+                }
+            }
+        }
+    }
+}
+
+export component TwineToastHost inherits Rectangle {
+    in property <length> host-width: 980px;
+    in property <length> host-height: 640px;
+
+    private property <float> prog: ToastOverlay.open ? 1.0 : 0.0;
+    states [
+        shown when ToastOverlay.open : {
+            prog: 1.0;
+            in { animate prog { duration: Theme.reduce-motion ? 0ms : 190ms; easing: cubic-bezier(0.16, 1, 0.3, 1); } }
+            out { animate prog { duration: Theme.reduce-motion ? 0ms : 140ms; easing: cubic-bezier(0.4, 0, 1, 1); } }
+        }
+    ]
+
+    private property <color> bar-color: ToastOverlay.kind == 1
+        ? Theme.success
+        : (ToastOverlay.kind == 2
+            ? Theme.warning
+            : (ToastOverlay.kind == 3 ? Theme.danger : Theme.accent));
+
+    visible: self.prog > 0.01 && ToastOverlay.message != "";
+    width: min(360px, max(160px, toast-body.preferred-width));
+    height: toast-body.preferred-height;
+    x: root.host-width - self.width - 18px;
+    y: root.host-height - self.height - 18px + 10px * (1.0 - self.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
+    border-radius: 8px;
+    background: Theme.bg-popover;
+    border-width: 1px;
+    border-color: Theme.border-strong;
+    opacity: self.prog;
+    clip: true;
+    drop-shadow-blur: 20px;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-color: Theme.dark-mode ? rgba(0, 0, 0, 0.52) : rgba(0, 0, 0, 0.16);
+
+    Rectangle {
+        x: 0px;
+        y: 0px;
+        width: 3px;
+        height: parent.height;
+        background: root.bar-color;
+    }
+
+    toast-body := HorizontalLayout {
+        padding-left: 13px;
+        padding-right: 12px;
+        padding-top: 9px;
+        padding-bottom: 9px;
+        spacing: 8px;
+
+        Text {
+            text: ToastOverlay.message;
+            font-size: 12px;
+            font-weight: 500;
+            color: Theme.text-primary;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+
+    TouchArea {
+        mouse-cursor: pointer;
+        clicked => { ToastOverlay.open = false; }
+    }
+}
+
+export component TwineTrafficSparkline inherits Rectangle {
+    in property <[TrafficBar]> bars;
+    in property <length> bar-gap: 2px;
+    in property <bool> show-baseline: true;
+
+    height: 28px;
+    background: transparent;
+
+    if root.show-baseline : Rectangle {
+        x: 0px;
+        y: parent.height - 1px;
+        width: parent.width;
+        height: 1px;
+        background: Theme.border-subtle;
+    }
+
+    HorizontalLayout {
+        width: parent.width;
+        height: parent.height - (root.show-baseline ? 2px : 0px);
+        spacing: root.bar-gap;
+        alignment: end;
+
+        for bar in root.bars : Rectangle {
+            horizontal-stretch: 1;
+            min-width: 2px;
+            background: transparent;
+
+            // Upload backdrop bar (subtle neutral)
+            if bar.up-ratio > 0.02 : Rectangle {
+                width: parent.width;
+                height: max(2px, parent.height * clamp(bar.up-ratio, 0.0, 1.0));
+                x: 0px;
+                y: parent.height - self.height;
+                border-radius: 1.5px;
+                background: Theme.text-muted;
+                opacity: 0.34;
+            }
+
+            // Download foreground bar (accent)
+            Rectangle {
+                width: parent.width;
+                height: bar.down-ratio > 0.02
+                    ? max(2px, parent.height * clamp(bar.down-ratio, 0.0, 1.0))
+                    : 1px;
+                x: 0px;
+                y: parent.height - self.height;
+                border-radius: 1.5px;
+                background: bar.down-ratio > 0.02 ? Theme.accent : Theme.border-subtle;
+                opacity: bar.down-ratio > 0.02 ? 0.86 : 0.65;
             }
         }
     }

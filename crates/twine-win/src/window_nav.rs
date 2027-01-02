@@ -1,15 +1,17 @@
 //! Native Windows `HWND` subclass hook capturing mouse side buttons (`M4` Back / `M5` Forward)
 //! across the entire Twine window, including over child buttons, inputs, titlebar, and scroll views.
 
+use std::cell::Cell;
 use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{CreateSolidBrush, DeleteObject, FillRect, HDC};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::{
-    WM_APPCOMMAND, WM_ENDSESSION, WM_HOTKEY, WM_NCDESTROY, WM_NCXBUTTONDOWN, WM_POWERBROADCAST,
-    WM_QUERYENDSESSION, WM_XBUTTONDOWN,
+    GetClientRect, WM_APPCOMMAND, WM_ENDSESSION, WM_ERASEBKGND, WM_HOTKEY, WM_NCDESTROY,
+    WM_NCXBUTTONDOWN, WM_POWERBROADCAST, WM_QUERYENDSESSION, WM_XBUTTONDOWN,
 };
 
 const PBT_APMRESUMEAUTOMATIC: usize = 0x0012;
@@ -42,6 +44,7 @@ struct HookState {
     on_session_end: Option<SessionEndCallback>,
     on_power_resume: Option<PowerResumeCallback>,
     on_hotkey: Option<HotkeyCallback>,
+    erase_bgr: Cell<u32>,
 }
 
 /// Decodes a Win32 `WM_XBUTTONDOWN`, `WM_NCXBUTTONDOWN`, or `WM_APPCOMMAND` message
@@ -86,6 +89,18 @@ impl XButtonHook {
     #[must_use]
     pub const fn raw_hwnd(&self) -> isize {
         self.raw_hwnd
+    }
+
+    /// Updates the `WM_ERASEBKGND` canvas fill color (`0x00BBGGRR`) to prevent white flashes
+    /// across theme/material switches, resizes, and tray restores.
+    pub fn set_erase_color(&self, bgr: u32) {
+        if self.data_ptr != 0 {
+            let ptr = self.data_ptr as *const HookState;
+            // SAFETY: `self.data_ptr` holds a live `Rc<HookState>` on the UI thread while `self` exists.
+            unsafe {
+                (*ptr).erase_bgr.set(bgr);
+            }
+        }
     }
 
     /// Installs a window-local M4/M5 (`WM_XBUTTONDOWN` / `WM_NCXBUTTONDOWN` / `WM_APPCOMMAND`) hook.
@@ -147,6 +162,7 @@ impl XButtonHook {
             on_session_end: on_session_end.map(|f| Box::new(f) as SessionEndCallback),
             on_power_resume: on_power_resume.map(|f| Box::new(f) as PowerResumeCallback),
             on_hotkey: on_hotkey.map(|f| Box::new(f) as HotkeyCallback),
+            erase_bgr: Cell::new(0x0017_1717),
         });
         let raw_ptr = Rc::into_raw(state) as usize;
 
@@ -243,6 +259,25 @@ unsafe extern "system" fn subclass_proc(
             && let Some(cb) = &state.on_power_resume
         {
             cb();
+        }
+
+        if msg == WM_ERASEBKGND {
+            let hdc = HDC(wparam.0 as *mut c_void);
+            if !hdc.is_invalid() {
+                let mut rect = RECT::default();
+                let color = COLORREF(state.erase_bgr.get());
+                // SAFETY: `hwnd` and `hdc` are supplied by Windows during `WM_ERASEBKGND`.
+                unsafe {
+                    if GetClientRect(hwnd, &raw mut rect).is_ok() {
+                        let brush = CreateSolidBrush(color);
+                        if !brush.is_invalid() {
+                            let _ = FillRect(hdc, &raw const rect, brush);
+                            let _ = DeleteObject(brush.into());
+                        }
+                    }
+                }
+            }
+            return LRESULT(1);
         }
 
         if msg == WM_HOTKEY {

@@ -675,6 +675,7 @@ impl Controller {
 
         // Stream 1: /traffic -> RAM TrafficHistory + sparkline + session timer + instant drop detection
         let ui_t = self.ui.clone();
+        let tray_t = self.tray.clone();
         let traffic = Arc::clone(&self.traffic);
         let visible_t = Arc::clone(&self.window_visible);
         let endpoint_t = endpoint.clone();
@@ -685,11 +686,15 @@ impl Controller {
             let shutdown_check = rx_traffic.clone();
             let _ = client
                 .stream_traffic(rx_traffic, |sample: TrafficSample| {
-                    let (total_up, total_down) = if let Ok(mut hist) = traffic.lock() {
+                    let (total_up, total_down, bars) = if let Ok(mut hist) = traffic.lock() {
                         hist.push(sample);
-                        (hist.total_up_bytes(), hist.total_down_bytes())
+                        (
+                            hist.total_up_bytes(),
+                            hist.total_down_bytes(),
+                            features::build_traffic_bars(&hist),
+                        )
                     } else {
-                        (0, 0)
+                        (0, 0, Vec::new())
                     };
 
                     if !visible_t.load(Ordering::Relaxed) {
@@ -698,6 +703,7 @@ impl Controller {
 
                     let up = format_speed(sample.up_bytes_per_sec);
                     let down = format_speed(sample.down_bytes_per_sec);
+                    let speed_line = format!("↓ {down} ↑ {up}");
                     let t_up = format_bytes(total_up);
                     let t_down = format_bytes(total_down);
                     let timer = connected_at.map_or_else(
@@ -705,6 +711,9 @@ impl Controller {
                         |start| format_duration(start.elapsed()),
                     );
 
+                    let _ = tray_t.upgrade_in_event_loop(move |tray| {
+                        tray.set_speed_line(speed_line.into());
+                    });
                     let _ = ui_t.upgrade_in_event_loop(move |win| {
                         let data = win.global::<AppData>();
                         data.set_up_speed(up.into());
@@ -712,6 +721,7 @@ impl Controller {
                         data.set_total_up(t_up.into());
                         data.set_total_down(t_down.into());
                         data.set_session_timer(timer.into());
+                        data.set_traffic_bars(ModelRc::new(VecModel::from(bars)));
                     });
                 })
                 .await;
