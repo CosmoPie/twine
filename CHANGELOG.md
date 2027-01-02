@@ -5,6 +5,35 @@ All notable changes to **Twine** will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.3.1] - 2027-01-02
+
+### Added
+- **OLED Dark theme (`#000000`) & optional Windows 11 backdrop materials:**
+  - Refined `Dark` (`#141416`), added pure-black `OLED Dark` (`#000000` with softer OLED halftone dots), and refreshed `Light` (`#F3F4F6`).
+  - Added optional `Window material` selector in `Settings -> Themes`: `Solid` (default), `Mica`, `Mica Alt`, and `Acrylic` (`DWMSBT_TRANSIENTWINDOW`), with opaque `bg-popover` and tray flyout surfaces so menus, modals, tooltips, and the tray popup remain legible.
+- **Hover Tooltips, Floating Toasts & Hero Routing Pill:**
+  - Added smooth animated `TwineTooltipPopup` with keycap shortcut badges (`Ctrl+1..4`, `Ctrl+,`, `Ctrl+K`) and glide transitions across navigation rail icons, toolbar buttons, and status LED.
+  - Added distinct `subscriptions.svg` navigation icon, unified floating `TwineToastHost` notifications, and a 1-click **Routing Profile + Mode** dropdown directly in the Hero top bar.
+- **Command Palette (`Ctrl+K`) & Favorites (`★`):**
+  - Added keyboard-navigable `Ctrl+K` palette with instant input auto-focus for switching servers, routing profiles, modes, themes/materials, pinging, and verifying Exit IP.
+  - Added persistent `favorite_nodes` (surviving subscription refreshes) with a collapsible **Favorites** card above subscriptions.
+- **Routing 2.0 & Activity upgrades:**
+  - Added offline **Test route** simulator (`twine-core::builder::matcher`) in `Routing -> Rules` that highlights the matching rule in exact priority order.
+  - Added **`Sockets | By App`** traffic breakdown with real cached `.exe` icons and 1-click **`Domain → Direct/Proxy`** / **`App → Direct/Proxy`** rule creation.
+- **Opt-in Traffic Sparkline & Exit IP Verification:**
+  - Added opt-in **Traffic sparkline** (Hero + `Activity` toolbar) and on-demand **Exit IP check button** (`api.ip.sb` → `ipwho.is` fallback, zero disk writes, privacy mask toggle), **both OFF by default** in `Settings -> Themes`.
+  - Left-clicking a displayed Exit IP result or error immediately resets the pill back to `Verify Exit IP` (with `Click to reset` tooltip).
+- **Live speed in Tray Flyout** when connected.
+
+### Fixed
+- **Zero-flash cold start on Windows 11:**
+  - Added thread-local `WH_CBT` (`HCBT_CREATEWND`) `CreateCloakGuard` to apply `DWMWA_CLOAK`, dark/OLED titlebar, and backdrop material *before* the first `ShowWindow`, plus dynamic `WM_ERASEBKGND` canvas filling and `DwmFlush()` before uncloaking after Slint's second `AfterRendering` frame.
+- **Sparkline overflow & Connections table alignment:**
+  - Replaced `TwineTrafficSparkline` flex layout with deterministic `x: i * step-w` clipped positioning inside a fixed `88×18px` toolbar container (preventing overlap with `↓ / ↑` speed text).
+  - Fixed `Activity -> Connections` column widths (`preferred-width: 0px` on stretched columns) so long `process_name=[...]` rules never crush `Destination` or shift columns.
+- **Responsive Hero header & DWM sync:**
+  - Balanced Hero top bar control widths for `min-width: 740px`, synced Win32 DWM titlebar/material when switching from Command Palette, and applied `SWP_FRAMECHANGED` on material changes.
+
 ## [0.2.0] - 2026-12-30
 
 ### Fixed
