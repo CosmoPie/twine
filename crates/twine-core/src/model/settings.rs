@@ -551,6 +551,12 @@ pub struct AppSettings {
     /// Enable high-FPS animation pacing (1 ms OS timer resolution while window is visible).
     #[serde(default = "default_true")]
     pub high_refresh_rate: bool,
+    /// Show the optional live traffic sparkline under speed metrics on the Hero screen (`false` by default).
+    #[serde(default)]
+    pub show_traffic_sparkline: bool,
+    /// Show the optional on-demand Exit IP verification pill on the Hero screen (`false` by default).
+    #[serde(default)]
+    pub show_exit_ip_pill: bool,
     /// Optional global auto-select strip shown above all subscriptions (disabled by default).
     #[serde(default)]
     pub global_auto_select: GlobalAutoSelectConfig,
@@ -626,6 +632,8 @@ impl Default for AppSettings {
             theme_mode: None,
             window_material: WindowMaterial::Solid,
             high_refresh_rate: true,
+            show_traffic_sparkline: false,
+            show_exit_ip_pill: false,
             global_auto_select: GlobalAutoSelectConfig::default(),
             autostart_enabled: false,
             start_minimized: false,
@@ -662,6 +670,8 @@ mod tests {
         assert_eq!(s.accent_color, AccentColor::Crimson);
         assert_eq!(s.accent_color.to_index(), 0);
         assert!(s.high_refresh_rate);
+        assert!(!s.show_traffic_sparkline);
+        assert!(!s.show_exit_ip_pill);
         assert_eq!(s.theme_dark, None);
         assert!(!s.global_auto_select.enabled);
         assert_eq!(s.global_auto_select.groups.len(), 1);

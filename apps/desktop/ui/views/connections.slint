@@ -166,23 +166,41 @@ export component ConnectionsView inherits VerticalLayout {
 
             if AppData.is-connected : Rectangle {
                 height: 28px;
+                horizontal-stretch: 0;
                 border-radius: 5px;
                 background: Theme.bg-card;
                 border-width: 1px;
                 border-color: Theme.border-subtle;
+                clip: true;
 
                 HorizontalLayout {
-                    padding-left: 8px;
+                    padding-left: 10px;
                     padding-right: 10px;
-                    spacing: 10px;
+                    spacing: 9px;
 
-                    if AppData.traffic-bars.length > 0 : TwineTrafficSparkline {
-                        width: 72px;
-                        height: 20px;
+                    if AppData.settings-show-traffic-sparkline && AppData.traffic-bars.length > 0 : Rectangle {
+                        width: 88px;
+                        height: 18px;
                         y: (parent.height - self.height) / 2;
-                        bar-gap: 1.5px;
-                        show-baseline: false;
-                        bars: AppData.traffic-bars;
+                        clip: true;
+                        background: transparent;
+
+                        TwineTrafficSparkline {
+                            x: 0px;
+                            y: 0px;
+                            width: parent.width;
+                            height: parent.height;
+                            bar-gap: 1px;
+                            show-baseline: false;
+                            bars: AppData.traffic-bars;
+                        }
+                    }
+
+                    if AppData.settings-show-traffic-sparkline && AppData.traffic-bars.length > 0 : Rectangle {
+                        width: 1px;
+                        height: 14px;
+                        y: (parent.height - self.height) / 2;
+                        background: Theme.border-subtle;
                     }
 
                     Text {
@@ -191,6 +209,7 @@ export component ConnectionsView inherits VerticalLayout {
                         font-family: "Consolas";
                         color: Theme.accent;
                         vertical-alignment: center;
+                        horizontal-stretch: 0;
                     }
                 }
             }
@@ -392,20 +411,20 @@ export component ConnectionsView inherits VerticalLayout {
                 horizontal-stretch: 1;
                 vertical-stretch: 1;
 
-                // Table header row
+                // Table header row (fixed flex columns with preferred-width: 0px so long rules never misalign rows)
                 HorizontalLayout {
                     padding-left: 14px;
                     padding-right: 12px;
                     padding-top: 8px;
                     padding-bottom: 8px;
-                    spacing: 8px;
+                    spacing: 10px;
 
-                    Text { text: "Process"; min-width: 82px; max-width: 130px; horizontal-stretch: 1; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                    Text { text: "Destination"; horizontal-stretch: 2; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                    Text { text: "Rule"; horizontal-stretch: 1; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                    Text { text: "Outbound"; width: 86px; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                    Text { text: "Traffic"; width: 96px; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; }
-                    Rectangle { width: 24px; }
+                    Text { text: "Process"; width: 114px; horizontal-stretch: 0; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; }
+                    Text { text: "Destination"; preferred-width: 0px; horizontal-stretch: 2; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; }
+                    Text { text: "Rule"; preferred-width: 0px; horizontal-stretch: 1; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; }
+                    Text { text: "Outbound"; width: 88px; horizontal-stretch: 0; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; }
+                    Text { text: "Traffic"; width: 112px; horizontal-stretch: 0; font-size: 11px; font-weight: 600; color: Theme.text-muted; overflow: elide; }
+                    Rectangle { width: 24px; horizontal-stretch: 0; }
                 }
 
                 TwineDivider {}
@@ -437,13 +456,12 @@ export component ConnectionsView inherits VerticalLayout {
                         HorizontalLayout {
                             padding-left: 14px;
                             padding-right: 12px;
-                            spacing: 8px;
+                            spacing: 10px;
 
                             Text {
                                 text: conn.process != "" ? conn.process : "—";
-                                min-width: 82px;
-                                max-width: 130px;
-                                horizontal-stretch: 1;
+                                width: 114px;
+                                horizontal-stretch: 0;
                                 font-size: 12px;
                                 font-weight: 500;
                                 color: Theme.text-primary;
@@ -453,6 +471,7 @@ export component ConnectionsView inherits VerticalLayout {
 
                             Text {
                                 text: "\{conn.network} \{conn.destination}";
+                                preferred-width: 0px;
                                 horizontal-stretch: 2;
                                 font-size: 11.5px;
                                 font-family: "Consolas";
@@ -463,6 +482,7 @@ export component ConnectionsView inherits VerticalLayout {
 
                             Text {
                                 text: conn.rule;
+                                preferred-width: 0px;
                                 horizontal-stretch: 1;
                                 font-size: 11.5px;
                                 color: Theme.text-secondary;
@@ -471,8 +491,9 @@ export component ConnectionsView inherits VerticalLayout {
                             }
 
                             Rectangle {
-                                width: 86px;
+                                width: 88px;
                                 height: 22px;
+                                horizontal-stretch: 0;
                                 y: (parent.height - self.height) / 2;
                                 border-radius: 5px;
                                 background: conn.outbound == "direct"
@@ -494,7 +515,8 @@ export component ConnectionsView inherits VerticalLayout {
 
                             Text {
                                 text: conn.traffic;
-                                width: 96px;
+                                width: 112px;
+                                horizontal-stretch: 0;
                                 font-size: 11px;
                                 font-family: "Consolas";
                                 color: Theme.text-secondary;

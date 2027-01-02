@@ -12,7 +12,7 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$Version = "0.3.0",
+    [string]$Version = "0.3.1",
     [switch]$BuildInstaller,
     [switch]$SkipChecks
 )

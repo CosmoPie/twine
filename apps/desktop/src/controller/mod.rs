@@ -251,7 +251,10 @@ pub enum UiCommand {
     WindowMaterialChanged(i32),
     AccentChanged(i32),
     CheckExitIp,
+    ClearExitIp,
     ExitIpDone(Result<twine_core::probe::ExitIpInfo, String>),
+    SetShowTrafficSparkline(bool),
+    SetShowExitIpPill(bool),
     ToggleFavoriteNode {
         sub_id: String,
         node_id: String,
@@ -863,7 +866,10 @@ impl Controller {
             UiCommand::WindowMaterialChanged(idx) => self.handle_window_material_changed(idx),
             UiCommand::AccentChanged(idx) => self.handle_accent_changed(idx),
             UiCommand::CheckExitIp => self.handle_check_exit_ip(),
+            UiCommand::ClearExitIp => self.handle_clear_exit_ip(),
             UiCommand::ExitIpDone(res) => self.handle_exit_ip_done(res),
+            UiCommand::SetShowTrafficSparkline(v) => self.handle_set_show_traffic_sparkline(v),
+            UiCommand::SetShowExitIpPill(v) => self.handle_set_show_exit_ip_pill(v),
             UiCommand::ToggleFavoriteNode { sub_id, node_id } => {
                 self.handle_toggle_favorite_node(&sub_id, &node_id);
             }

@@ -429,6 +429,8 @@ fn apply_initial_window_visuals(
         );
         data.set_display_refresh_hz(refresh_hz);
         data.set_settings_high_refresh_rate(initial_settings.high_refresh_rate);
+        data.set_settings_show_traffic_sparkline(initial_settings.show_traffic_sparkline);
+        data.set_settings_show_exit_ip_pill(initial_settings.show_exit_ip_pill);
         data.set_halftone_bg(ht_img);
         data.set_halftone_logical_w(ht_w);
         data.set_halftone_logical_h(ht_h);
@@ -1183,6 +1185,24 @@ fn wire_connection_and_theme_callbacks(
         let tx = tx.clone();
         logic.on_check_exit_ip(move || {
             let _ = tx.send(UiCommand::CheckExitIp);
+        });
+    }
+    {
+        let tx = tx.clone();
+        logic.on_clear_exit_ip(move || {
+            let _ = tx.send(UiCommand::ClearExitIp);
+        });
+    }
+    {
+        let tx = tx.clone();
+        logic.on_set_show_traffic_sparkline(move |v| {
+            let _ = tx.send(UiCommand::SetShowTrafficSparkline(v));
+        });
+    }
+    {
+        let tx = tx.clone();
+        logic.on_set_show_exit_ip_pill(move |v| {
+            let _ = tx.send(UiCommand::SetShowExitIpPill(v));
         });
     }
     {

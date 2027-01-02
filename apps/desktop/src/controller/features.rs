@@ -270,6 +270,44 @@ impl Controller {
         });
     }
 
+    pub(super) fn handle_clear_exit_ip(&self) {
+        let _ = self.ui.upgrade_in_event_loop(|win| {
+            let data = win.global::<AppData>();
+            data.set_exit_ip_checking(false);
+            data.set_exit_ip_address("".into());
+            data.set_exit_ip_country_code("".into());
+            data.set_exit_ip_location("".into());
+            data.set_exit_ip_latency("".into());
+            data.set_exit_ip_error("".into());
+        });
+    }
+
+    pub(super) fn handle_set_show_traffic_sparkline(&mut self, enabled: bool) {
+        self.settings.show_traffic_sparkline = enabled;
+        let _ = self.store.save_settings(&self.settings);
+        let _ = self.ui.upgrade_in_event_loop(move |win| {
+            win.global::<AppData>()
+                .set_settings_show_traffic_sparkline(enabled);
+        });
+    }
+
+    pub(super) fn handle_set_show_exit_ip_pill(&mut self, enabled: bool) {
+        self.settings.show_exit_ip_pill = enabled;
+        let _ = self.store.save_settings(&self.settings);
+        let _ = self.ui.upgrade_in_event_loop(move |win| {
+            let data = win.global::<AppData>();
+            data.set_settings_show_exit_ip_pill(enabled);
+            if !enabled {
+                data.set_exit_ip_checking(false);
+                data.set_exit_ip_address("".into());
+                data.set_exit_ip_country_code("".into());
+                data.set_exit_ip_location("".into());
+                data.set_exit_ip_latency("".into());
+                data.set_exit_ip_error("".into());
+            }
+        });
+    }
+
     pub(super) fn handle_exit_ip_done(&self, result: Result<ExitIpInfo, String>) {
         let _ = self.ui.upgrade_in_event_loop(move |win| {
             let data = win.global::<AppData>();

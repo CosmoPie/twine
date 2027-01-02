@@ -2113,11 +2113,18 @@ export component TwineToastHost inherits Rectangle {
 
 export component TwineTrafficSparkline inherits Rectangle {
     in property <[TrafficBar]> bars;
-    in property <length> bar-gap: 2px;
+    in property <length> bar-gap: 1px;
     in property <bool> show-baseline: true;
 
     height: 28px;
     background: transparent;
+    clip: true;
+
+    private property <int> n-bars: max(1, root.bars.length);
+    private property <length> inner-h: max(2px, root.height - (root.show-baseline ? 2px : 0px));
+    private property <length> total-gaps: max(0px, (self.n-bars - 1) * root.bar-gap);
+    private property <length> bar-w: max(1px, (root.width - self.total-gaps) / self.n-bars);
+    private property <length> step-w: self.bar-w + root.bar-gap;
 
     if root.show-baseline : Rectangle {
         x: 0px;
@@ -2127,40 +2134,36 @@ export component TwineTrafficSparkline inherits Rectangle {
         background: Theme.border-subtle;
     }
 
-    HorizontalLayout {
-        width: parent.width;
-        height: parent.height - (root.show-baseline ? 2px : 0px);
-        spacing: root.bar-gap;
-        alignment: end;
+    // Deterministic X/width layout (no min-width overflow inside HorizontalLayout)
+    for bar[i] in root.bars : Rectangle {
+        x: i * root.step-w;
+        y: 0px;
+        width: root.bar-w;
+        height: root.inner-h;
+        background: transparent;
 
-        for bar in root.bars : Rectangle {
-            horizontal-stretch: 1;
-            min-width: 2px;
-            background: transparent;
+        // Upload backdrop bar (subtle neutral)
+        if bar.up-ratio > 0.02 : Rectangle {
+            width: parent.width;
+            height: max(2px, parent.height * clamp(bar.up-ratio, 0.0, 1.0));
+            x: 0px;
+            y: parent.height - self.height;
+            border-radius: 1px;
+            background: Theme.text-muted;
+            opacity: 0.34;
+        }
 
-            // Upload backdrop bar (subtle neutral)
-            if bar.up-ratio > 0.02 : Rectangle {
-                width: parent.width;
-                height: max(2px, parent.height * clamp(bar.up-ratio, 0.0, 1.0));
-                x: 0px;
-                y: parent.height - self.height;
-                border-radius: 1.5px;
-                background: Theme.text-muted;
-                opacity: 0.34;
-            }
-
-            // Download foreground bar (accent)
-            Rectangle {
-                width: parent.width;
-                height: bar.down-ratio > 0.02
-                    ? max(2px, parent.height * clamp(bar.down-ratio, 0.0, 1.0))
-                    : 1px;
-                x: 0px;
-                y: parent.height - self.height;
-                border-radius: 1.5px;
-                background: bar.down-ratio > 0.02 ? Theme.accent : Theme.border-subtle;
-                opacity: bar.down-ratio > 0.02 ? 0.86 : 0.65;
-            }
+        // Download foreground bar (accent)
+        Rectangle {
+            width: parent.width;
+            height: bar.down-ratio > 0.02
+                ? max(2px, parent.height * clamp(bar.down-ratio, 0.0, 1.0))
+                : 1px;
+            x: 0px;
+            y: parent.height - self.height;
+            border-radius: 1px;
+            background: bar.down-ratio > 0.02 ? Theme.accent : Theme.border-subtle;
+            opacity: bar.down-ratio > 0.02 ? 0.88 : 0.65;
         }
     }
 }

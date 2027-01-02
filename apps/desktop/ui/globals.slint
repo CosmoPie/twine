@@ -424,6 +424,8 @@ export global AppData {
 
     // Settings
     in property <bool> settings-high-refresh-rate: true;
+    in-out property <bool> settings-show-traffic-sparkline: false;
+    in-out property <bool> settings-show-exit-ip-pill: false;
     in property <int> display-refresh-hz: 60;
     in property <string> settings-mixed-port: "2080";
     in property <bool> settings-minimize-to-tray: true;
@@ -528,8 +530,11 @@ export global Logic {
     callback window-material-changed(int);
     callback accent-changed(int);
     callback set-high-refresh-rate(bool);
+    callback set-show-traffic-sparkline(bool);
+    callback set-show-exit-ip-pill(bool);
     callback hero-size-changed(float, float);
     callback check-exit-ip();
+    callback clear-exit-ip();
     callback toggle-favorite-node(string, string);
     callback toggle-favorites-collapsed();
     callback test-route(string);

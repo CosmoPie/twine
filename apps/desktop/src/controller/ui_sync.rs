@@ -342,10 +342,20 @@ impl Controller {
             .collect();
 
         let high_refresh = self.settings.high_refresh_rate;
+        let show_sparkline = self.settings.show_traffic_sparkline;
+        let show_exit_ip = self.settings.show_exit_ip_pill;
+        let theme_mode_idx = self.theme_mode.to_index();
+        let window_mat_idx = self.settings.window_material.to_index();
         let global_auto_groups = self.build_global_auto_group_rows();
         let _ = self.ui.upgrade_in_event_loop(move |win| {
+            let th = win.global::<crate::Theme>();
+            th.set_theme_mode(theme_mode_idx);
+            th.set_dark_mode(theme_mode_idx != 2);
+            th.set_window_material(window_mat_idx);
             let data = win.global::<AppData>();
             data.set_settings_high_refresh_rate(high_refresh);
+            data.set_settings_show_traffic_sparkline(show_sparkline);
+            data.set_settings_show_exit_ip_pill(show_exit_ip);
             data.set_global_auto_groups(ModelRc::new(VecModel::from(global_auto_groups)));
             data.set_settings_mixed_port(port.into());
             data.set_settings_minimize_to_tray(minimize);

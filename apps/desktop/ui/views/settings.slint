@@ -386,6 +386,26 @@ export component SettingsView inherits Rectangle {
                 }
 
                 TwineToggleRow {
+                    label: "Traffic sparkline";
+                    description: "Show live speed chart on the main screen when connected.";
+                    checked: AppData.settings-show-traffic-sparkline;
+                    toggled(v) => {
+                        AppData.settings-show-traffic-sparkline = v;
+                        Logic.set-show-traffic-sparkline(v);
+                    }
+                }
+
+                TwineToggleRow {
+                    label: "Exit IP check button";
+                    description: "Show on-demand public IP verification pill when connected.";
+                    checked: AppData.settings-show-exit-ip-pill;
+                    toggled(v) => {
+                        AppData.settings-show-exit-ip-pill = v;
+                        Logic.set-show-exit-ip-pill(v);
+                    }
+                }
+
+                TwineToggleRow {
                     label: "Close to tray";
                     checked: AppData.settings-minimize-to-tray;
                     show-divider: false;
@@ -1161,7 +1181,7 @@ export component SettingsView inherits Rectangle {
 
                 TwineActionRow {
                     label: "Updates";
-                    description: AppData.update-status != "" ? AppData.update-status : "Twine v0.3.0";
+                    description: AppData.update-status != "" ? AppData.update-status : "Twine v0.3.1";
                     description-accent: AppData.update-available-url != "";
 
                     if AppData.update-available-url != "" : TwineButton {

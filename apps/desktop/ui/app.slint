@@ -2528,9 +2528,9 @@ export component AppWindow inherits Window {
                             }
                         }
 
-                        // Live traffic sparkline + on-demand Exit IP verification pill (shown only while connected)
+                        // Optional live traffic sparkline + on-demand Exit IP verification pill (both OFF by default in Settings)
                         TwineCollapse {
-                            open: AppData.is-connected;
+                            open: AppData.is-connected && (AppData.settings-show-traffic-sparkline || AppData.settings-show-exit-ip-pill);
                             slide-offset: 6px;
 
                             VerticalLayout {
@@ -2538,7 +2538,7 @@ export component AppWindow inherits Window {
                                 spacing: 8px;
                                 alignment: center;
 
-                                if AppData.traffic-bars.length > 0 : HorizontalLayout {
+                                if AppData.settings-show-traffic-sparkline && AppData.traffic-bars.length > 0 : HorizontalLayout {
                                     alignment: center;
                                     TwineTrafficSparkline {
                                         width: min(260px, hero-pane.width - 64px);
@@ -2547,11 +2547,11 @@ export component AppWindow inherits Window {
                                     }
                                 }
 
-                                HorizontalLayout {
+                                if AppData.settings-show-exit-ip-pill : HorizontalLayout {
                                     alignment: center;
                                     spacing: 6px;
 
-                                    Rectangle {
+                                    ip-pill := Rectangle {
                                         height: 26px;
                                         border-radius: 13px;
                                         background: ip-touch.has-hover ? Theme.bg-card-hover : Theme.bg-card;
@@ -2603,7 +2603,28 @@ export component AppWindow inherits Window {
                                         ip-touch := TouchArea {
                                             mouse-cursor: pointer;
                                             enabled: !AppData.exit-ip-checking;
-                                            clicked => { Logic.check-exit-ip(); }
+                                            clicked => {
+                                                TooltipOverlay.open = false;
+                                                if (AppData.exit-ip-address != "" || AppData.exit-ip-error != "") {
+                                                    Logic.clear-exit-ip();
+                                                } else {
+                                                    Logic.check-exit-ip();
+                                                }
+                                            }
+                                            changed has-hover => {
+                                                if (self.has-hover && (AppData.exit-ip-address != "" || AppData.exit-ip-error != "")) {
+                                                    TooltipOverlay.text = "Click to reset";
+                                                    TooltipOverlay.shortcut = "";
+                                                    TooltipOverlay.anchor-x = ip-pill.absolute-position.x;
+                                                    TooltipOverlay.anchor-y = ip-pill.absolute-position.y;
+                                                    TooltipOverlay.anchor-w = ip-pill.width;
+                                                    TooltipOverlay.anchor-h = ip-pill.height;
+                                                    TooltipOverlay.placement = 2;
+                                                    TooltipOverlay.open = true;
+                                                } else if (TooltipOverlay.text == "Click to reset") {
+                                                    TooltipOverlay.open = false;
+                                                }
+                                            }
                                         }
                                     }
 
