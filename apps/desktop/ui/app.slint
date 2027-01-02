@@ -665,7 +665,7 @@ export component AppWindow inherits Window {
                 alignment: start;
 
                 // Quiet status LED mark (pulses smoothly while connecting & visible)
-                Rectangle {
+                status-led := Rectangle {
                     height: 28px;
                     Rectangle {
                         width: 8px;
@@ -690,6 +690,22 @@ export component AppWindow inherits Window {
                         border-width: 1.5px;
                         border-color: Theme.warning;
                         opacity: (1.0 - t) * 0.85;
+                    }
+                    led-touch := TouchArea {
+                        changed has-hover => {
+                            if (self.has-hover) {
+                                TooltipOverlay.text = AppData.connection-state;
+                                TooltipOverlay.shortcut = "";
+                                TooltipOverlay.anchor-x = status-led.absolute-position.x;
+                                TooltipOverlay.anchor-y = status-led.absolute-position.y;
+                                TooltipOverlay.anchor-w = status-led.width;
+                                TooltipOverlay.anchor-h = status-led.height;
+                                TooltipOverlay.placement = 0;
+                                TooltipOverlay.open = true;
+                            } else if (TooltipOverlay.text == AppData.connection-state) {
+                                TooltipOverlay.open = false;
+                            }
+                        }
                     }
                 }
 
@@ -817,7 +833,7 @@ export component AppWindow inherits Window {
                             clicked => { root.show-import-bar = !root.show-import-bar; }
                         }
 
-                        Rectangle {
+                        ping-all-btn := Rectangle {
                             width: 28px;
                             height: 28px;
                             border-radius: 6px;
@@ -849,10 +865,25 @@ export component AppWindow inherits Window {
                             ping-touch := TouchArea {
                                 mouse-cursor: pointer;
                                 clicked => {
+                                    TooltipOverlay.open = false;
                                     if (AppData.is-probing) {
                                         Logic.cancel-probe();
                                     } else {
                                         Logic.probe-url-all();
+                                    }
+                                }
+                                changed has-hover => {
+                                    if (self.has-hover) {
+                                        TooltipOverlay.text = AppData.is-probing ? "Stop ping" : "Ping all servers";
+                                        TooltipOverlay.shortcut = "";
+                                        TooltipOverlay.anchor-x = ping-all-btn.absolute-position.x;
+                                        TooltipOverlay.anchor-y = ping-all-btn.absolute-position.y;
+                                        TooltipOverlay.anchor-w = ping-all-btn.width;
+                                        TooltipOverlay.anchor-h = ping-all-btn.height;
+                                        TooltipOverlay.placement = 1;
+                                        TooltipOverlay.open = true;
+                                    } else if (TooltipOverlay.text == "Ping all servers" || TooltipOverlay.text == "Stop ping") {
+                                        TooltipOverlay.open = false;
                                     }
                                 }
                             }
@@ -1948,12 +1979,12 @@ export component AppWindow inherits Window {
                     padding: 18px;
                     spacing: 12px;
 
-                    // Top bar: compact Proxy|TUN|Mixed on left, matching-width Core Dropdown on right
+                    // Top bar: compact Proxy|TUN|Mixed on left, Routing pill + Core Dropdown on right
                     HorizontalLayout {
                         spacing: 8px;
 
                         TwineSegTrack {
-                            width: 182px;
+                            width: 164px;
                             height: 30px;
                             horizontal-stretch: 0;
                             count: 3;
@@ -1961,7 +1992,7 @@ export component AppWindow inherits Window {
                             active-index: AppData.inbound-mode;
 
                             SegThumb {
-                                width: 58px;
+                                width: 52px;
                                 horizontal-stretch: 0;
                                 show-active-bg: false;
                                 label: "Proxy";
@@ -1974,7 +2005,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                             SegThumb {
-                                width: 58px;
+                                width: 52px;
                                 horizontal-stretch: 0;
                                 show-active-bg: false;
                                 label: "TUN";
@@ -1987,7 +2018,7 @@ export component AppWindow inherits Window {
                                 }
                             }
                             SegThumb {
-                                width: 58px;
+                                width: 52px;
                                 horizontal-stretch: 0;
                                 show-active-bg: false;
                                 label: "Mixed";
@@ -2006,8 +2037,8 @@ export component AppWindow inherits Window {
                         // Compact Hero Routing Profile + Mode pill (1-click switch without leaving Servers)
                         routing-btn := Rectangle {
                             height: 30px;
-                            min-width: 112px;
-                            max-width: 180px;
+                            min-width: 84px;
+                            max-width: 156px;
                             border-radius: 7px;
                             background: rt-touch.has-hover ? Theme.bg-card-hover : Theme.bg-card;
                             border-width: 1px;
@@ -2066,9 +2097,9 @@ export component AppWindow inherits Window {
                             }
                         }
 
-                        // Dropdown trigger width (132px) fits neatly beside the Routing pill
+                        // Compact Core trigger (108px) fits even at min-width 740px; expanded menu stays 196px
                         engine-btn := Rectangle {
-                            width: 132px;
+                            width: 108px;
                             height: 30px;
                             horizontal-stretch: 0;
                             border-radius: 7px;

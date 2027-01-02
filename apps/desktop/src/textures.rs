@@ -23,18 +23,20 @@ pub enum DialState {
 /// Paired with `horizontal-tiling: ImageTiling.repeat` in Slint, resizing the window horizontally
 /// costs 0 ms and never leaves empty gaps. Uses an integer physical dot pitch (`round(14 * scale)`)
 /// so every dot aligns to the exact same pixel phase with zero bilinear blur, moiré, or stretching
-/// at any Windows DPI scale (100%–250%). Returns `(image, tile_logical_w, exact_logical_h)`.
+/// at any Windows DPI scale (100%–250%). OLED mode uses softer dot alpha so `#000000` stays deep black.
+/// Returns `(image, tile_logical_w, exact_logical_h)`.
 #[must_use]
 #[allow(
     clippy::cast_precision_loss,
     clippy::cast_possible_truncation,
     clippy::cast_sign_loss
 )]
-pub fn render_halftone_bg(
+pub fn render_halftone_bg_ex(
     _logical_w: f32,
     logical_h: f32,
     scale_factor: f32,
     dark: bool,
+    oled: bool,
 ) -> (Image, f32, f32) {
     let safe_scale = if scale_factor.is_finite() {
         scale_factor
@@ -52,7 +54,13 @@ pub fn render_halftone_bg(
 
     // Pure neutral achromatic gray (neither warm nor cold) so it pairs cleanly with every accent.
     let (red, green, blue): (u8, u8, u8) = if dark { (228, 228, 228) } else { (40, 40, 40) };
-    let peak_alpha: f32 = if dark { 40.0 } else { 30.0 };
+    let peak_alpha: f32 = if oled {
+        24.0
+    } else if dark {
+        38.0
+    } else {
+        28.0
+    };
 
     let mut buffer = SharedPixelBuffer::<Rgba8Pixel>::new(width, height);
     let pixels = buffer.make_mut_slice();

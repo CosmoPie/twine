@@ -308,8 +308,8 @@ export component SettingsView inherits Rectangle {
 
                 TwineSelectRow {
                     label: "Window material";
-                    description: "Optional Windows 11 translucent backdrop.";
-                    options: ["Solid", "Mica", "Mica Alt"];
+                    description: "Optional Windows 11 translucent backdrop (Mica / Acrylic).";
+                    options: ["Solid", "Mica", "Mica Alt", "Acrylic"];
                     current-index: Theme.window-material;
                     control-width: 176px;
                     selected(i) => {
@@ -1161,7 +1161,7 @@ export component SettingsView inherits Rectangle {
 
                 TwineActionRow {
                     label: "Updates";
-                    description: AppData.update-status != "" ? AppData.update-status : "Twine v0.2.0";
+                    description: AppData.update-status != "" ? AppData.update-status : "Twine v0.3.0";
                     description-accent: AppData.update-available-url != "";
 
                     if AppData.update-available-url != "" : TwineButton {

@@ -45,7 +45,7 @@ use controller::{
     UiCommand,
 };
 use nav::{NavHistory, NavLocation};
-use textures::{DialState, render_dial_ticks, render_halftone_bg};
+use textures::{DialState, render_dial_ticks, render_halftone_bg_ex};
 use tray::{TrayIconState, render_tray_icon_rgba};
 
 slint::include_modules!();
@@ -406,6 +406,7 @@ fn apply_initial_window_visuals(
 ) -> (u8, u8, u8) {
     let mode = initial_settings.resolved_theme_mode(is_windows_dark_theme());
     let dark = mode.is_dark();
+    let oled = mode.is_oled();
     let material_idx = initial_settings.window_material.to_index();
     let accent = initial_settings.accent_color;
     let accent_rgb = accent.rgb(dark);
@@ -421,7 +422,7 @@ fn apply_initial_window_visuals(
     }
     {
         let scale = window.window().scale_factor().max(1.0);
-        let (ht_img, ht_w, ht_h) = render_halftone_bg(600.0, 640.0, scale, dark);
+        let (ht_img, ht_w, ht_h) = render_halftone_bg_ex(600.0, 640.0, scale, dark, oled);
         let data = window.global::<AppData>();
         data.set_cores_version(
             format!("sing-box {SING_BOX_VERSION} · Xray {XRAY_CORE_VERSION}").into(),
@@ -635,8 +636,10 @@ fn refresh_halftone_for_window(win: &AppWindow, logical_w: f32, logical_h: f32) 
         return;
     }
     let scale = win.window().scale_factor().max(1.0);
-    let dark = win.global::<Theme>().get_dark_mode();
-    let (img, exact_w, exact_h) = render_halftone_bg(logical_w, logical_h, scale, dark);
+    let theme = win.global::<Theme>();
+    let dark = theme.get_dark_mode();
+    let oled = theme.get_oled_mode();
+    let (img, exact_w, exact_h) = render_halftone_bg_ex(logical_w, logical_h, scale, dark, oled);
     let data = win.global::<AppData>();
     data.set_halftone_bg(img);
     data.set_halftone_logical_w(exact_w);

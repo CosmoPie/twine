@@ -639,7 +639,12 @@ impl Controller {
             self.set_busy(false, "Disconnected");
             self.sync_full_ui();
         }
-        push_connections_to_ui(&self.ui, &self.latest_connections, &self.connections_filter);
+        push_connections_to_ui(
+            &self.ui,
+            &self.latest_connections,
+            &self.connections_filter,
+            &self.exe_icon_cache,
+        );
         push_logs_to_ui(&self.ui, &self.logs);
     }
 
@@ -735,6 +740,7 @@ impl Controller {
         let ui_c = self.ui.clone();
         let conns_store = Arc::clone(&self.latest_connections);
         let filter_store = Arc::clone(&self.connections_filter);
+        let icons_store = Arc::clone(&self.exe_icon_cache);
         let visible_c = Arc::clone(&self.window_visible);
         tokio::spawn(async move {
             let client = ClashApiClient::new(endpoint);
@@ -744,7 +750,7 @@ impl Controller {
                         *guard = snapshot.connections;
                     }
                     if visible_c.load(Ordering::Relaxed) {
-                        push_connections_to_ui(&ui_c, &conns_store, &filter_store);
+                        push_connections_to_ui(&ui_c, &conns_store, &filter_store, &icons_store);
                     }
                 })
                 .await;

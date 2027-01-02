@@ -510,7 +510,7 @@ pub struct Controller {
     installed_paths_scanned: bool,
     geo_catalog: GeoCatalog,
     geo_catalog_loaded: bool,
-    exe_icon_cache: Mutex<HashMap<String, IconRgba>>,
+    exe_icon_cache: Arc<Mutex<HashMap<String, IconRgba>>>,
     node_pings: HashMap<Uuid, PingStatus>,
     node_speeds: HashMap<Uuid, SpeedResult>,
     probe_cancel: SharedCancelHandle,
@@ -646,7 +646,7 @@ impl Controller {
             installed_paths_scanned: false,
             geo_catalog: GeoCatalog::default(),
             geo_catalog_loaded: false,
-            exe_icon_cache: Mutex::new(HashMap::new()),
+            exe_icon_cache: Arc::new(Mutex::new(HashMap::new())),
             node_pings: HashMap::new(),
             node_speeds: HashMap::new(),
             probe_cancel,
@@ -825,6 +825,7 @@ impl Controller {
                     &self.ui,
                     &self.latest_connections,
                     &self.connections_filter,
+                    &self.exe_icon_cache,
                 );
             }
             UiCommand::CloseConnection(id) => self.handle_close_connection(&id).await,
@@ -1062,6 +1063,7 @@ fn push_connections_to_ui(
     ui: &Weak<AppWindow>,
     conns: &Arc<Mutex<Vec<ActiveConnection>>>,
     filter: &Arc<Mutex<String>>,
+    icon_cache: &Arc<Mutex<HashMap<String, IconRgba>>>,
 ) {
     let needle = filter
         .lock()
@@ -1103,12 +1105,35 @@ fn push_connections_to_ui(
         (Vec::new(), Vec::new())
     };
 
+    let icons: Vec<Option<IconRgba>> = if let Ok(cache) = icon_cache.lock() {
+        app_rows
+            .iter()
+            .map(|(proc_name, ..)| {
+                let lower = proc_name.to_ascii_lowercase();
+                if lower == "unknown" || lower.is_empty() {
+                    return None;
+                }
+                cache
+                    .get(&lower)
+                    .or_else(|| {
+                        let suffix = format!("\\{lower}");
+                        cache
+                            .iter()
+                            .find(|(k, _)| k.ends_with(&suffix))
+                            .map(|(_, v)| v)
+                    })
+                    .cloned()
+            })
+            .collect()
+    } else {
+        vec![None; app_rows.len()]
+    };
+
     let _ = ui.upgrade_in_event_loop(move |win| {
         let data = win.global::<AppData>();
         data.set_connections(ModelRc::new(VecModel::from(items)));
-        let empty_icons = vec![None; app_rows.len()];
         data.set_app_traffic_items(ModelRc::new(VecModel::from(
-            features::materialize_app_traffic_items(app_rows, empty_icons),
+            features::materialize_app_traffic_items(app_rows, icons),
         )));
     });
 }

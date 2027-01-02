@@ -191,7 +191,7 @@ export component TwineModalOverlay inherits Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2 + 10px * (1.0 - root.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
         border-radius: 11px;
-        background: Theme.bg-card;
+        background: Theme.bg-popover;
         border-width: 1px;
         border-color: Theme.border-strong;
         opacity: root.prog;
@@ -1944,43 +1944,73 @@ export component TwineTooltipPopup inherits Rectangle {
     in property <length> host-width: 980px;
     in property <length> host-height: 640px;
 
-    private property <float> prog: TooltipOverlay.open ? 1.0 : 0.0;
+    // Constant base `0.0` so Slint state transitions (delay + easing) genuinely animate!
+    private property <float> prog: 0.0;
+    private property <length> target-x: (TooltipOverlay.placement == 0
+            ? (TooltipOverlay.anchor-x + TooltipOverlay.anchor-w + 10px)
+            : (TooltipOverlay.anchor-x + (TooltipOverlay.anchor-w - self.width) / 2))
+        .clamp(8px, max(8px, root.host-width - self.width - 8px));
+    private property <length> target-y: (TooltipOverlay.placement == 0
+            ? (TooltipOverlay.anchor-y + (TooltipOverlay.anchor-h - self.height) / 2)
+            : (TooltipOverlay.placement == 2
+                ? (TooltipOverlay.anchor-y - self.height - 8px)
+                : (TooltipOverlay.anchor-y + TooltipOverlay.anchor-h + 8px)))
+        .clamp(8px, max(8px, root.host-height - self.height - 8px));
+    private property <length> glide-x: (TooltipOverlay.placement == 0 ? -7px : 0px)
+        * (1.0 - self.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
+    private property <length> glide-y: (TooltipOverlay.placement == 1
+            ? -5px
+            : (TooltipOverlay.placement == 2 ? 5px : 0px))
+        * (1.0 - self.prog) * (Theme.reduce-motion ? 0.0 : 1.0);
+
     states [
         shown when TooltipOverlay.open : {
             prog: 1.0;
-            in { animate prog { duration: Theme.reduce-motion ? 0ms : 140ms; delay: 220ms; easing: cubic-bezier(0.16, 1, 0.3, 1); } }
-            out { animate prog { duration: 70ms; easing: ease-out; } }
+            in {
+                animate prog {
+                    duration: Theme.reduce-motion ? 0ms : 190ms;
+                    delay: Theme.reduce-motion ? 0ms : 110ms;
+                    easing: cubic-bezier(0.16, 1, 0.3, 1);
+                }
+            }
+            out {
+                animate prog {
+                    duration: Theme.reduce-motion ? 0ms : 110ms;
+                    easing: cubic-bezier(0.4, 0, 1, 1);
+                }
+            }
         }
     ]
+
+    // Smooth vertical/horizontal glide when sweeping between neighboring rail/toolbar icons
+    animate target-x { duration: Theme.reduce-motion ? 0ms : 150ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
+    animate target-y { duration: Theme.reduce-motion ? 0ms : 150ms; easing: cubic-bezier(0.16, 1, 0.3, 1); }
 
     visible: self.prog > 0.01 && TooltipOverlay.text != "";
     width: tip-body.preferred-width;
     height: tip-body.preferred-height;
-    x: (TooltipOverlay.placement == 0
-            ? (TooltipOverlay.anchor-x + TooltipOverlay.anchor-w + 8px)
-            : (TooltipOverlay.anchor-x + (TooltipOverlay.anchor-w - self.width) / 2))
-        .clamp(8px, max(8px, root.host-width - self.width - 8px));
-    y: (TooltipOverlay.placement == 0
-            ? (TooltipOverlay.anchor-y + (TooltipOverlay.anchor-h - self.height) / 2)
-            : (TooltipOverlay.placement == 2
-                ? (TooltipOverlay.anchor-y - self.height - 7px)
-                : (TooltipOverlay.anchor-y + TooltipOverlay.anchor-h + 7px)))
-        .clamp(8px, max(8px, root.host-height - self.height - 8px));
-    border-radius: 6px;
+    x: self.target-x + self.glide-x;
+    y: self.target-y + self.glide-y;
+    border-radius: 8px;
     background: Theme.bg-popover;
     border-width: 1px;
     border-color: Theme.border-strong;
     opacity: self.prog;
-    drop-shadow-blur: 14px;
-    drop-shadow-offset-y: 4px;
-    drop-shadow-color: Theme.dark-mode ? rgba(0, 0, 0, 0.55) : rgba(0, 0, 0, 0.14);
+    transform-scale: Theme.reduce-motion ? 1.0 : (0.94 + 0.06 * self.prog);
+    transform-origin: {
+        x: TooltipOverlay.placement == 0 ? 0px : self.width / 2,
+        y: TooltipOverlay.placement == 0 ? self.height / 2 : (TooltipOverlay.placement == 2 ? self.height : 0px),
+    };
+    drop-shadow-blur: 18px;
+    drop-shadow-offset-y: 6px;
+    drop-shadow-color: Theme.dark-mode ? rgba(0, 0, 0, 0.56) : rgba(0, 0, 0, 0.14);
 
     tip-body := HorizontalLayout {
-        padding-left: 9px;
-        padding-right: 9px;
-        padding-top: 5px;
-        padding-bottom: 5px;
-        spacing: 7px;
+        padding-left: 10px;
+        padding-right: TooltipOverlay.shortcut != "" ? 8px : 10px;
+        padding-top: 6px;
+        padding-bottom: 6px;
+        spacing: 8px;
 
         Text {
             text: TooltipOverlay.text;
@@ -1991,10 +2021,12 @@ export component TwineTooltipPopup inherits Rectangle {
         }
 
         if TooltipOverlay.shortcut != "" : Rectangle {
-            height: 17px;
+            height: 18px;
             y: (parent.height - self.height) / 2;
-            border-radius: 4px;
-            background: Theme.ctrl-active-bg;
+            border-radius: 4.5px;
+            background: Theme.bg-input;
+            border-width: 1px;
+            border-color: Theme.border-subtle;
 
             HorizontalLayout {
                 padding-left: 5px;
@@ -2017,11 +2049,11 @@ export component TwineToastHost inherits Rectangle {
     in property <length> host-width: 980px;
     in property <length> host-height: 640px;
 
-    private property <float> prog: ToastOverlay.open ? 1.0 : 0.0;
+    private property <float> prog: 0.0;
     states [
         shown when ToastOverlay.open : {
             prog: 1.0;
-            in { animate prog { duration: Theme.reduce-motion ? 0ms : 190ms; easing: cubic-bezier(0.16, 1, 0.3, 1); } }
+            in { animate prog { duration: Theme.reduce-motion ? 0ms : 210ms; easing: cubic-bezier(0.16, 1, 0.3, 1); } }
             out { animate prog { duration: Theme.reduce-motion ? 0ms : 140ms; easing: cubic-bezier(0.4, 0, 1, 1); } }
         }
     ]
@@ -2042,6 +2074,7 @@ export component TwineToastHost inherits Rectangle {
     border-width: 1px;
     border-color: Theme.border-strong;
     opacity: self.prog;
+    transform-scale: Theme.reduce-motion ? 1.0 : (0.96 + 0.04 * self.prog);
     clip: true;
     drop-shadow-blur: 20px;
     drop-shadow-offset-y: 6px;

@@ -1,7 +1,7 @@
 export global Theme {
-    // 0 = Dark (default charcoal), 1 = OLED Dark (pure black), 2 = Light
+    // 0 = Dark (refined charcoal), 1 = OLED Dark (pure #000000), 2 = Light
     in-out property <int> theme-mode: 0;
-    // 0 = Solid (default), 1 = Mica, 2 = Mica Alt
+    // 0 = Solid (default), 1 = Mica, 2 = Mica Alt, 3 = Acrylic
     in-out property <int> window-material: 0;
     // Derived convenience flags (kept compatible with existing bindings)
     in-out property <bool> dark-mode: true;
@@ -12,44 +12,60 @@ export global Theme {
     // Mirrors Windows SPI_GETCLIENTAREAANIMATION (inverted) for accessible reduced motion
     in-out property <bool> reduce-motion: false;
 
-    // Surface tokens: Dark (#171717), OLED Dark (#000000), Light (#f3f3f3) + optional Mica translucency
+    // Surface tokens: Dark (#141416), OLED Dark (#000000), Light (#f3f4f6) + Mica/Acrylic frosted translucency
     out property <color> bg-canvas: mica-enabled
         ? transparent
-        : (dark-mode ? (oled-mode ? #000000 : #171717) : #f3f3f3);
+        : (dark-mode ? (oled-mode ? #000000 : #141416) : #f3f4f6);
     out property <color> bg-sidebar: mica-enabled
-        ? (dark-mode ? (oled-mode ? rgba(0, 0, 0, 0.52) : rgba(24, 24, 24, 0.48)) : rgba(250, 250, 250, 0.54))
-        : (dark-mode ? (oled-mode ? #070707 : #1f1f1f) : #fafafa);
+        ? (dark-mode
+            ? (oled-mode ? rgba(0, 0, 0, 0.44) : rgba(20, 20, 23, 0.40))
+            : rgba(250, 250, 252, 0.48))
+        : (dark-mode ? (oled-mode ? #060606 : #1b1b1e) : #fafafb);
     out property <color> bg-card: mica-enabled
-        ? (dark-mode ? (oled-mode ? rgba(14, 14, 14, 0.72) : rgba(38, 38, 38, 0.66)) : rgba(255, 255, 255, 0.72))
-        : (dark-mode ? (oled-mode ? #0f0f0f : #262626) : #ffffff);
+        ? (dark-mode
+            ? (oled-mode ? rgba(12, 12, 14, 0.64) : rgba(34, 34, 39, 0.56))
+            : rgba(255, 255, 255, 0.66))
+        : (dark-mode ? (oled-mode ? #0d0d0f : #222226) : #ffffff);
     out property <color> bg-card-hover: mica-enabled
-        ? (dark-mode ? (oled-mode ? rgba(28, 28, 28, 0.80) : rgba(52, 52, 52, 0.76)) : rgba(242, 242, 242, 0.82))
-        : (dark-mode ? (oled-mode ? #1a1a1a : #313131) : #f2f2f2);
+        ? (dark-mode
+            ? (oled-mode ? rgba(24, 24, 28, 0.76) : rgba(48, 48, 55, 0.70))
+            : rgba(240, 241, 244, 0.78))
+        : (dark-mode ? (oled-mode ? #17171b : #2c2c31) : #f0f1f4);
     out property <color> bg-row-selected: mica-enabled
-        ? (dark-mode ? (oled-mode ? rgba(36, 36, 36, 0.84) : rgba(58, 58, 58, 0.80)) : rgba(232, 232, 232, 0.86))
-        : (dark-mode ? (oled-mode ? #202020 : #343434) : #eaeaea);
+        ? (dark-mode
+            ? (oled-mode ? rgba(32, 32, 38, 0.82) : rgba(56, 56, 64, 0.76))
+            : rgba(231, 232, 236, 0.84))
+        : (dark-mode ? (oled-mode ? #1e1e23 : #323238) : #e7e8ec);
     out property <color> bg-input: mica-enabled
-        ? (dark-mode ? (oled-mode ? rgba(10, 10, 10, 0.74) : rgba(24, 24, 24, 0.68)) : rgba(245, 245, 245, 0.74))
-        : (dark-mode ? (oled-mode ? #0a0a0a : #1b1b1b) : #f5f5f5);
-    // Always opaque surface for floating menus, modals, tooltips, and toasts
-    out property <color> bg-popover: dark-mode ? (oled-mode ? #121212 : #262626) : #ffffff;
+        ? (dark-mode
+            ? (oled-mode ? rgba(8, 8, 10, 0.68) : rgba(22, 22, 26, 0.62))
+            : rgba(245, 246, 248, 0.72))
+        : (dark-mode ? (oled-mode ? #08080a : #17171a) : #f5f6f8);
+    // Always-opaque surfaces for floating menus, modals, tooltips, toasts, and tray flyout
+    out property <color> bg-popover: dark-mode ? (oled-mode ? #111114 : #232328) : #ffffff;
+    out property <color> bg-tray-surface: dark-mode ? (oled-mode ? #070709 : #1c1c20) : #fafafb;
+    out property <color> bg-tray-card: dark-mode ? (oled-mode ? #101013 : #25252a) : #ffffff;
 
-    // Crisp neutral hairlines (slightly firmer on OLED so card edges read cleanly on pure black)
+    // Crisp neutral hairlines (slightly firmer on OLED & Mica so card edges always read cleanly)
     out property <color> border-subtle: dark-mode
-        ? (oled-mode ? rgba(255, 255, 255, 0.11) : rgba(255, 255, 255, 0.09))
-        : rgba(0, 0, 0, 0.08);
+        ? (oled-mode
+            ? rgba(255, 255, 255, 0.11)
+            : (mica-enabled ? rgba(255, 255, 255, 0.12) : rgba(255, 255, 255, 0.085)))
+        : rgba(0, 0, 0, 0.085);
     out property <color> border-strong: dark-mode
-        ? (oled-mode ? rgba(255, 255, 255, 0.22) : rgba(255, 255, 255, 0.18))
+        ? (oled-mode
+            ? rgba(255, 255, 255, 0.22)
+            : (mica-enabled ? rgba(255, 255, 255, 0.21) : rgba(255, 255, 255, 0.17)))
         : rgba(0, 0, 0, 0.16);
 
     // High-legibility neutral text ladder
-    out property <color> text-primary: dark-mode ? #f2f2f2 : #171717;
-    out property <color> text-secondary: dark-mode ? #b0b0b0 : #525252;
-    out property <color> text-muted: dark-mode ? #9a9a9a : #5f5f5f;
+    out property <color> text-primary: dark-mode ? (oled-mode ? #f7f7f8 : #f2f2f4) : #141417;
+    out property <color> text-secondary: dark-mode ? #b2b2b8 : #52525b;
+    out property <color> text-muted: dark-mode ? #96969e : #6e6e78;
 
     // Calm neutral active controls
-    out property <color> ctrl-active-bg: dark-mode ? (oled-mode ? #292929 : #3d3d3d) : #e3e3e3;
-    out property <color> ctrl-active-fg: dark-mode ? #f7f7f7 : #141414;
+    out property <color> ctrl-active-bg: dark-mode ? (oled-mode ? #26262c : #383840) : #e4e5e9;
+    out property <color> ctrl-active-fg: dark-mode ? #f8f8fa : #141417;
 
     // User-selectable accent color (default 0: rich raspberry-crimson red)
     out property <color> accent: accent-idx == 1

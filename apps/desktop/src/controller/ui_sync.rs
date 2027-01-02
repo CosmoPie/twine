@@ -60,7 +60,12 @@ impl Controller {
         if visible {
             self.sync_full_ui();
             push_logs_to_ui(&self.ui, &self.logs);
-            push_connections_to_ui(&self.ui, &self.latest_connections, &self.connections_filter);
+            push_connections_to_ui(
+                &self.ui,
+                &self.latest_connections,
+                &self.connections_filter,
+                &self.exe_icon_cache,
+            );
         }
     }
 

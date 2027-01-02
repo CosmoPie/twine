@@ -3,11 +3,22 @@
 //! 1-Click connection rules, By-App traffic breakdown, and Command Palette (`Ctrl+K`).
 
 use super::*;
-use crate::textures::render_halftone_bg;
+use crate::textures::render_halftone_bg_ex;
 use crate::{AppTrafficItem, PaletteItem, ToastOverlay, TrafficBar};
+use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use twine_core::builder::match_route;
 use twine_core::model::{ThemeMode, WindowMaterial};
 use twine_core::probe::{ExitIpInfo, check_exit_ip};
+use twine_win::{configure_tray_flyout_hwnd_ex, set_window_material};
+
+fn hwnd_of<T: ComponentHandle>(win: &T) -> Option<isize> {
+    let handle = win.window().window_handle();
+    let raw = handle.window_handle().ok()?;
+    let RawWindowHandle::Win32(w) = raw.as_raw() else {
+        return None;
+    };
+    Some(w.hwnd.get())
+}
 
 /// Builds a rolling 40-bar sparkline normalized against the window peak (minimum 8 KB/s floor
 /// so tiny keepalive ticks stay visually calm).
@@ -169,6 +180,7 @@ impl Controller {
     pub(super) fn handle_theme_mode_changed(&mut self, idx: i32) {
         let mode = ThemeMode::from_index(idx);
         let dark = mode.is_dark();
+        let oled = mode.is_oled();
         self.theme_mode = mode;
         self.dark_mode = dark;
         self.settings.theme_mode = Some(mode);
@@ -183,14 +195,18 @@ impl Controller {
             DialState::Disconnected
         };
         let mode_idx = mode.to_index();
+        let material_idx = self.settings.window_material.to_index();
         let accent_idx = self.settings.accent_color.to_index();
         let _ = self.ui.upgrade_in_event_loop(move |win| {
             let theme = win.global::<crate::Theme>();
             theme.set_theme_mode(mode_idx);
             theme.set_dark_mode(dark);
+            if let Some(hwnd) = hwnd_of(&win) {
+                set_window_material(hwnd, material_idx, dark, oled);
+            }
             let scale = win.window().scale_factor().max(1.0);
             let data = win.global::<AppData>();
-            let (img, exact_w, exact_h) = render_halftone_bg(600.0, 640.0, scale, dark);
+            let (img, exact_w, exact_h) = render_halftone_bg_ex(600.0, 640.0, scale, dark, oled);
             data.set_halftone_bg(img);
             data.set_halftone_logical_w(exact_w);
             data.set_halftone_logical_h(exact_h);
@@ -201,6 +217,9 @@ impl Controller {
             theme.set_theme_mode(mode_idx);
             theme.set_dark_mode(dark);
             theme.set_accent_idx(accent_idx);
+            if let Some(hwnd) = hwnd_of(&tray) {
+                configure_tray_flyout_hwnd_ex(hwnd, dark, oled);
+            }
         });
         self.refresh_accent_visuals();
     }
@@ -209,10 +228,23 @@ impl Controller {
         let material = WindowMaterial::from_index(idx);
         self.settings.window_material = material;
         let _ = self.store.save_settings(&self.settings);
+        let dark = self.dark_mode;
+        let oled = self.theme_mode.is_oled();
+        let mat_idx = material.to_index();
+        let _ = self.ui.upgrade_in_event_loop(move |win| {
+            win.global::<crate::Theme>().set_window_material(mat_idx);
+            if let Some(hwnd) = hwnd_of(&win) {
+                set_window_material(hwnd, mat_idx, dark, oled);
+            }
+        });
+        let _ = self.tray.upgrade_in_event_loop(move |tray| {
+            tray.global::<crate::Theme>().set_window_material(mat_idx);
+        });
         let label = match material {
             WindowMaterial::Solid => "Window material: Solid",
             WindowMaterial::Mica => "Window material: Mica (Win11)",
             WindowMaterial::MicaAlt => "Window material: Mica Alt (Win11)",
+            WindowMaterial::Acrylic => "Window material: Acrylic (Win11)",
         };
         self.show_toast(0, label);
     }
@@ -475,7 +507,7 @@ impl Controller {
         let mut items: Vec<PaletteItem> = Vec::new();
 
         let is_connected = self.is_connected();
-        let actions: [(&str, &str, &str, &str, bool); 13] = [
+        let actions: [(&str, &str, &str, &str, bool); 15] = [
             (
                 "act:connect",
                 if is_connected {
@@ -565,11 +597,25 @@ impl Controller {
                 self.theme_mode == ThemeMode::Light,
             ),
             (
-                "act:mat:mica",
-                "Toggle Window Material: Mica / Solid",
-                "Optional Windows 11 translucent backdrop",
+                "act:mat:solid",
+                "Material: Solid",
+                "Opaque surfaces (default)",
                 "",
-                self.settings.window_material != WindowMaterial::Solid,
+                self.settings.window_material == WindowMaterial::Solid,
+            ),
+            (
+                "act:mat:mica",
+                "Material: Mica",
+                "Windows 11 wallpaper-tinted backdrop",
+                "",
+                self.settings.window_material == WindowMaterial::Mica,
+            ),
+            (
+                "act:mat:acrylic",
+                "Material: Acrylic",
+                "Windows 11 frosted glass translucency",
+                "",
+                self.settings.window_material == WindowMaterial::Acrylic,
             ),
         ];
 
@@ -679,13 +725,9 @@ impl Controller {
             "act:theme:dark" => self.apply_theme_from_palette(0),
             "act:theme:oled" => self.apply_theme_from_palette(1),
             "act:theme:light" => self.apply_theme_from_palette(2),
-            "act:mat:mica" => {
-                let next = i32::from(self.settings.window_material == WindowMaterial::Solid);
-                self.handle_window_material_changed(next);
-                let _ = self.ui.upgrade_in_event_loop(move |win| {
-                    win.global::<crate::Theme>().set_window_material(next);
-                });
-            }
+            "act:mat:solid" => self.handle_window_material_changed(0),
+            "act:mat:mica" => self.handle_window_material_changed(1),
+            "act:mat:acrylic" => self.handle_window_material_changed(3),
             _ => {}
         }
     }

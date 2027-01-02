@@ -193,7 +193,7 @@ export component TrayApp inherits Window {
     height: 492px;
     no-frame: true;
     always-on-top: true;
-    background: Theme.bg-sidebar;
+    background: Theme.bg-tray-surface;
 
     private property <color> dot-color: root.status-kind == 1
         ? #e59a2e
@@ -217,7 +217,7 @@ export component TrayApp inherits Window {
 
         // Replayable entrance animation on every tray open (DWM only animates the very first show)
         reveal-shell := Rectangle {
-            private property <float> prog: root.flyout-revealed ? 1.0 : 0.0;
+            private property <float> prog: 0.0;
             states [
                 shown when root.flyout-revealed : {
                     prog: 1.0;
@@ -234,7 +234,7 @@ export component TrayApp inherits Window {
         Rectangle {
             width: parent.width;
             height: parent.height;
-            background: Theme.bg-sidebar;
+            background: Theme.bg-tray-surface;
             border-width: 1px;
             border-color: Theme.border-strong;
             border-radius: 10px;
@@ -277,7 +277,7 @@ export component TrayApp inherits Window {
                             x: 20px;
                             y: 0px;
                             border-radius: 6px;
-                            background: Theme.bg-sidebar;
+                            background: Theme.bg-tray-surface;
 
                             Rectangle {
                                 width: 8px;
@@ -406,7 +406,7 @@ export component TrayApp inherits Window {
                 // 2. Routing Profile (ABOVE Routing Mode, with Servers right below it)
                 Rectangle {
                     border-radius: 8px;
-                    background: Theme.bg-card;
+                    background: Theme.bg-tray-card;
                     border-width: 1px;
                     border-color: Theme.border-subtle;
                     clip: true;
@@ -541,7 +541,7 @@ export component TrayApp inherits Window {
                 Rectangle {
                     vertical-stretch: 1;
                     border-radius: 8px;
-                    background: Theme.bg-card;
+                    background: Theme.bg-tray-card;
                     border-width: 1px;
                     border-color: Theme.border-subtle;
                     clip: true;

@@ -8,8 +8,9 @@ use std::os::windows::ffi::OsStrExt;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWM_SYSTEMBACKDROP_TYPE, DWMSBT_MAINWINDOW, DWMSBT_NONE, DWMSBT_TABBEDWINDOW,
-    DWMWA_CAPTION_COLOR, DWMWA_CLOAK, DWMWA_COLOR_DEFAULT, DWMWA_SYSTEMBACKDROP_TYPE,
-    DWMWA_USE_IMMERSIVE_DARK_MODE, DwmExtendFrameIntoClientArea, DwmFlush, DwmSetWindowAttribute,
+    DWMSBT_TRANSIENTWINDOW, DWMWA_CAPTION_COLOR, DWMWA_CLOAK, DWMWA_COLOR_DEFAULT,
+    DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_USE_IMMERSIVE_DARK_MODE, DwmExtendFrameIntoClientArea,
+    DwmFlush, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
     CreateSolidBrush, DEVMODEW, DeleteObject, ENUM_CURRENT_SETTINGS, EnumDisplaySettingsW,
@@ -24,9 +25,9 @@ use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::WindowsAndMessaging::{
     CBT_CREATEWNDW, CallNextHookEx, GetClientRect, HCBT_CREATEWND, HHOOK, IsIconic,
-    SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS,
-    SetForegroundWindow, SetWindowsHookExW, ShowWindow, SystemParametersInfoW, UnhookWindowsHookEx,
-    WH_CBT, WS_CHILD,
+    SPI_GETCLIENTAREAANIMATION, SW_RESTORE, SWP_FRAMECHANGED, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SetForegroundWindow, SetWindowPos, SetWindowsHookExW,
+    ShowWindow, SystemParametersInfoW, UnhookWindowsHookEx, WH_CBT, WS_CHILD,
 };
 use windows::core::PCWSTR;
 
@@ -45,11 +46,11 @@ thread_local! {
 #[must_use]
 pub const fn canvas_color_bgr(dark: bool, oled: bool) -> u32 {
     if oled {
-        0x0000_0000
+        0x0000_0000 // #000000 OLED Black
     } else if dark {
-        0x0017_1717
+        0x0016_1414 // #141416 Refined Dark
     } else {
-        0x00F3_F3F3
+        0x00F6_F4F3 // #F3F4F6 Architectural Light
     }
 }
 
@@ -111,37 +112,26 @@ pub fn set_window_dark_titlebar(hwnd_raw: isize, dark: bool) {
     set_window_material(hwnd_raw, 0, dark, false);
 }
 
-/// Applies Windows 11 immersive dark/light titlebar chrome, caption color, and optional Mica backdrop.
+/// Applies Windows 11 immersive dark/light titlebar chrome, caption color, and optional Mica/Acrylic backdrop.
 ///
-/// `material_idx`: `0 = Solid`, `1 = Mica`, `2 = Mica Alt`.
+/// `material_idx`: `0 = Solid`, `1 = Mica`, `2 = Mica Alt`, `3 = Acrylic`.
 pub fn set_window_material(hwnd_raw: isize, material_idx: i32, dark: bool, oled: bool) {
     if hwnd_raw == 0 {
         return;
     }
     let hwnd = HWND(hwnd_raw as *mut c_void);
     let enabled: i32 = i32::from(dark);
+    let full_sheet = MARGINS {
+        cxLeftWidth: -1,
+        cxRightWidth: -1,
+        cyTopHeight: -1,
+        cyBottomHeight: -1,
+    };
     let (backdrop, margins, caption_color): (DWM_SYSTEMBACKDROP_TYPE, MARGINS, u32) =
         match material_idx {
-            1 => (
-                DWMSBT_MAINWINDOW,
-                MARGINS {
-                    cxLeftWidth: -1,
-                    cxRightWidth: -1,
-                    cyTopHeight: -1,
-                    cyBottomHeight: -1,
-                },
-                DWMWA_COLOR_DEFAULT,
-            ),
-            2 => (
-                DWMSBT_TABBEDWINDOW,
-                MARGINS {
-                    cxLeftWidth: -1,
-                    cxRightWidth: -1,
-                    cyTopHeight: -1,
-                    cyBottomHeight: -1,
-                },
-                DWMWA_COLOR_DEFAULT,
-            ),
+            1 => (DWMSBT_MAINWINDOW, full_sheet, DWMWA_COLOR_DEFAULT),
+            2 => (DWMSBT_TABBEDWINDOW, full_sheet, DWMWA_COLOR_DEFAULT),
+            3 => (DWMSBT_TRANSIENTWINDOW, full_sheet, DWMWA_COLOR_DEFAULT),
             _ => (
                 DWMSBT_NONE,
                 MARGINS {
@@ -173,6 +163,15 @@ pub fn set_window_material(hwnd_raw: isize, material_idx: i32, dark: bool, oled:
             DWMWA_CAPTION_COLOR,
             (&raw const caption_color).cast::<c_void>(),
             u32::try_from(size_of::<u32>()).unwrap_or(4),
+        );
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_FRAMECHANGED,
         );
     }
 }
@@ -407,9 +406,9 @@ mod tests {
 
     #[test]
     fn canvas_colors_match_themes() {
-        assert_eq!(canvas_color_bgr(true, false), 0x0017_1717);
+        assert_eq!(canvas_color_bgr(true, false), 0x0016_1414);
         assert_eq!(canvas_color_bgr(true, true), 0x0000_0000);
-        assert_eq!(canvas_color_bgr(false, false), 0x00F3_F3F3);
+        assert_eq!(canvas_color_bgr(false, false), 0x00F6_F4F3);
     }
 
     #[test]

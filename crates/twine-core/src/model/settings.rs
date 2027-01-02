@@ -222,30 +222,34 @@ pub enum WindowMaterial {
     /// Standard opaque surfaces (default).
     #[default]
     Solid,
-    /// Windows 11 Mica translucent backdrop.
+    /// Windows 11 Mica translucent wallpaper-tinted backdrop.
     Mica,
     /// Windows 11 Mica Alt (tabbed) translucent backdrop.
     MicaAlt,
+    /// Windows 11 Acrylic frosted glass translucent backdrop.
+    Acrylic,
 }
 
 impl WindowMaterial {
-    /// Converts a UI selector index (`0 = Solid`, `1 = Mica`, `2 = Mica Alt`) into [`WindowMaterial`].
+    /// Converts a UI selector index (`0 = Solid`, `1 = Mica`, `2 = Mica Alt`, `3 = Acrylic`) into [`WindowMaterial`].
     #[must_use]
     pub const fn from_index(idx: i32) -> Self {
         match idx {
             1 => Self::Mica,
             2 => Self::MicaAlt,
+            3 => Self::Acrylic,
             _ => Self::Solid,
         }
     }
 
-    /// Returns the UI selector index (`0 = Solid`, `1 = Mica`, `2 = Mica Alt`).
+    /// Returns the UI selector index (`0 = Solid`, `1 = Mica`, `2 = Mica Alt`, `3 = Acrylic`).
     #[must_use]
     pub const fn to_index(self) -> i32 {
         match self {
             Self::Solid => 0,
             Self::Mica => 1,
             Self::MicaAlt => 2,
+            Self::Acrylic => 3,
         }
     }
 }
@@ -729,6 +733,8 @@ mod tests {
     fn theme_mode_and_material_roundtrip_and_legacy_fallback() {
         for idx in 0..=2 {
             assert_eq!(ThemeMode::from_index(idx).to_index(), idx);
+        }
+        for idx in 0..=3 {
             assert_eq!(WindowMaterial::from_index(idx).to_index(), idx);
         }
         assert!(ThemeMode::Dark.is_dark());

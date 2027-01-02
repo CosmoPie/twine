@@ -1,7 +1,7 @@
 ; Inno Setup 6 installer & clean uninstaller for Twine (Windows 11 x64)
 
 #ifndef MyAppVersion
-  #define MyAppVersion "0.2.0"
+  #define MyAppVersion "0.3.0"
 #endif
 
 #define MyAppName "Twine"
